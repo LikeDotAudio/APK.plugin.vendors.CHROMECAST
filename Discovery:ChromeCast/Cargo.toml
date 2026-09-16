@@ -1,0 +1,27 @@
+[package]
+name = "apkaudio-chromecast"
+version = "0.1.0"
+edition.workspace = true
+
+# Discovery AND control. `cast_v2` speaks the Cast V2 protocol — TLS to :8009,
+# framed protobuf over virtual channels, heartbeat — and `control` bridges it to
+# the per-device console topics. The two halves are separate modules because
+# they fail differently: browsing is passive, control opens a socket to
+# somebody's television.
+[dependencies]
+apkaudio-contracts = { path = "../../../../contracts/rust" }
+mdns-sd = "0.20"
+rumqttc = "0.24"
+
+# The Cast wire format. `prost` alone, with no `prost-build`: CastMessage is one
+# proto2 message of seven scalar fields, declared by hand in cast_v2.rs, so no
+# `protoc` is needed on any build host to compile it.
+prost = "0.12"
+
+# Cast V2 is raw TLS, not HTTPS. `ring` rather than the default aws-lc-rs
+# because it is already in this workspace's lock and needs no C toolchain.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+
+# Cast hardware is not all Google-built — JBL, Sony and Lenovo ship Cast
+# devices — so the OUI in the SLAAC address says who actually made the box.
+apkaudio-maclookup = { path = "../../../../SRC/PLUGINS/PLUGIN:protocol:MAC_LOOKUP" }

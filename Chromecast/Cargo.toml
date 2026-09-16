@@ -1,0 +1,40 @@
+# apkaudio-google-cast — Cast V2 control/status for Google Cast hardware.
+#
+# The sibling crate is `apkaudio-chromecast`, at Vendors/Google/Discovery:ChromeCast
+# — named by CRATE as well as by directory, so the next move of either is
+# survivable by grep on the crate name. It does DISCOVERY and says in its own
+# module docs that control "means speaking Cast V2 … the `rust-cast` crate
+# exists for it". This crate is that half, and it takes the crate at its word
+# rather than reimplementing the protocol: `rust_cast` is the de-facto
+# open-source Rust Cast V2 implementation (azasypkin/rust-cast), so the TLS
+# socket, the protobuf framing, the virtual channels and the message manager
+# are all upstream's problem, not ours.
+#
+# Its own workspace, and this is the one asymmetry between the two crates that
+# is NOT an accident: the sibling is a member of the APK:BareMetal workspace
+# (`Cargo.toml` `members`, "Vendors/Google/Discovery:ChromeCast") and this crate
+# declares `[workspace]` below, so it resolves alone. Same shape as
+# apkaudio-komand and apkaudio-ndi, and it is what keeps a research crate's
+# dependency churn out of the comprotocols lane's lockfile.
+[package]
+name = "apkaudio-google-cast"
+version = "0.1.0"
+edition = "2024"
+description = "Google Cast V2 status, volume and now-playing for APK.audio, over the rust_cast library"
+
+[workspace]
+
+[dependencies]
+# The public library. No default features: `cast` only re-exports the generated
+# protobuf types (we never touch them), and `thread_safe` swaps Rc for Arc,
+# which we do not need because a CastDevice is created, used and dropped
+# entirely inside one thread — see the connection-per-operation note in lib.rs.
+rust_cast = { version = "0.21", default-features = false }
+
+# Same versions as the discovery agent, so the two crates share one resolution
+# of the mDNS and MQTT stacks rather than each pinning its own.
+mdns-sd = "0.20"
+rumqttc = "0.24"
+
+# sanitize_segment: the one topic-level sanitiser for the whole namespace.
+apkaudio-contracts = { path = "../../../../contracts/rust" }
