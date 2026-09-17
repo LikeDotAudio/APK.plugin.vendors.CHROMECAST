@@ -80,7 +80,7 @@ pub mod control;
 pub use control::run_control_agent;
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
-use apkaudio_contracts::device_publish::{Register, Sighting};
+use apkaudio_contracts::device_publish::Sighting;
 use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::{self, sanitize_segment};
@@ -290,11 +290,11 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut published: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
     let mut arrived = presence::Presence::new();
-    // The same devices as one document each, on the topic the NMOS bridge
-    // reads. Additive to the fifteen retained fields above, which the
-    // Discovered table draws and `element.rs` deliberately will not register:
-    // `System/Protocols/…` is an agent root there, whatever hangs below it.
-    let mut discovered = Register::new();
+    // The same devices as one presence document each (PLAN-3318.01), on the
+    // topic the NMOS bridge reads, through `apk_plugin_runner::presence`.
+    // Additive to the fifteen retained fields above, which the Discovered table
+    // draws and `element.rs` deliberately will not register: `System/Protocols/…`
+    // is an agent root there, whatever hangs below it.
     // The last sighting per mDNS instance, so a removal — which carries no TXT
     // record and therefore cannot rebuild one — can still name the device it
     // has to retract.
@@ -381,7 +381,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                     );
                 }
 
-                // And the same device as a DeviceRecord.
+                // And the same device as presence.
                 //
                 // IDENTITY IS THE CAST `id`, WHICH IS THE DEVICE'S OWN UUID —
                 // not the friendly name, which a person renames, and not the
@@ -412,20 +412,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 if !version.is_empty() {
                     sighting = sighting.firmware(&version);
                 }
-                match discovered.observe(&sighting, now_secs as i64 * 1_000) {
-                    Ok(Some(publication)) => {
-                        let _ = mqtt_client.publish(
-                            publication.topic,
-                            rumqttc::QoS::AtLeastOnce,
-                            true,
-                            publication.payload.into_bytes(),
-                        );
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        eprintln!("   ⚠️  [CAST] {friendly} not published as a DeviceRecord: {e}")
-                    }
-                }
+                apk_plugin_runner::presence::seen(&sighting, Some(&prefix));
                 sightings.insert(instance, sighting);
 
                 // Only when it is news — a speaker re-announcing is not an
@@ -453,24 +440,19 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // and starts a NEW spell rather than resuming the old one.
                 published.retain(|topic, _| !topic.contains(&format!("/{instance}/")));
                 arrived.forget(&instance);
-                // And clear the device's DeviceRecord. The stored sighting is
-                // the only way back to its `deviceId` from here — the removal
-                // event carries no TXT record, so the Cast `id` that identity
-                // was derived from is not in this message.
+                // And say the device inactive. The stored sighting is the only
+                // way back to its `deviceId` from here — the removal event
+                // carries no TXT record, so the Cast `id` that identity was
+                // derived from is not in this message.
+                //
+                // Only when no OTHER instance still carries that id. A Cast group
+                // whose leader moves re-registers as `…-1` on the new speaker
+                // before the old instance's goodbye — measured 2026-09-17, WHOLE
+                // SHABANG and Upstairs said offline at 12:06:20 while both played.
                 if let Some(gone) = sightings.remove(&instance) {
-                    match discovered.retract(&gone) {
-                        Ok(Some(publication)) => {
-                            let _ = mqtt_client.publish(
-                                publication.topic,
-                                rumqttc::QoS::AtLeastOnce,
-                                true,
-                                Vec::new(),
-                            );
-                        }
-                        Ok(None) => {}
-                        Err(e) => eprintln!(
-                            "   ⚠️  [CAST] DeviceRecord for {instance} not retracted: {e}"
-                        ),
+                    let id = gone.device_id();
+                    if !sightings.values().any(|s| s.device_id() == id) {
+                        apk_plugin_runner::presence::gone(&id);
                     }
                 }
             }
