@@ -37,4 +37,4 @@ mdns-sd = "0.20"
 rumqttc = "0.24"
 
 # sanitize_segment: the one topic-level sanitiser for the whole namespace.
-apkaudio-contracts = { path = "../../../../contracts/rust" }
+apkaudio-contracts = { path = "../../../APK:BareMetal/SRC/contracts/rust" }
