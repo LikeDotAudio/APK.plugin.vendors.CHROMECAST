@@ -113,6 +113,27 @@ fn device_root() -> String {
 
 /// Retained attribute keys published per device. The Discovered-tab builder
 /// renders these as columns, so order here is the natural column order.
+/// How often the whole known picture is restated.
+///
+/// Nothing this agent publishes is kept, so this is not a refresh of a stored
+/// value — between mDNS events it is the only reason a device is on the bus.
+const RESTATE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Every publish this agent makes: at most once, never retained, never stored.
+///
+/// The one combination MQTT offers that the broker neither stores on the topic,
+/// nor queues for an absent subscriber, nor writes to its persistence file.
+fn say(mqtt_client: &rumqttc::Client, topic: impl Into<String>, payload: impl Into<Vec<u8>>) {
+    let _ = mqtt_client.publish(topic.into(), rumqttc::QoS::AtMostOnce, false, payload.into());
+}
+
+/// Say every known field again, from values already in hand.
+fn restate(mqtt_client: &rumqttc::Client, published: &std::collections::HashMap<String, String>) {
+    for (topic, value) in published {
+        say(mqtt_client, topic.clone(), value.clone().into_bytes());
+    }
+}
+
 const DEVICE_KEYS: [&str; 15] = [
     "friendly_name",
     "model",
@@ -215,13 +236,15 @@ const ALL_CATEGORIES: [&str; 5] = [
     "Cast_Device",
 ];
 
-/// Clear this device's retained topics under every category except `keep`.
+/// Drop this device's topics under every category except `keep`.
 ///
-/// Retained state is the database, so a stale entry is indistinguishable from a
-/// live one to anything reading the bus. Publishing an empty retained payload is
-/// the only way to delete.
-fn clear_other_categories(
-    client: &rumqttc::Client,
+/// Nothing is retained, so there is no empty payload to publish and no delete
+/// to perform: a category this device is no longer filed under leaves the bus
+/// by falling out of the restate register. Recategorising therefore MOVES a
+/// device rather than cloning it, which is what this has always been for —
+/// it just no longer has to say anything to do it.
+fn drop_other_categories(
+    published: &mut std::collections::HashMap<String, String>,
     device_seg: &str,
     keep: Option<&str>,
 ) {
@@ -230,15 +253,8 @@ fn clear_other_categories(
         if Some(category) == keep {
             continue;
         }
-        let prefix = format!("{root}/{category}/{device_seg}");
-        for key in DEVICE_KEYS {
-            let _ = client.publish(
-                format!("{prefix}/{key}"),
-                rumqttc::QoS::AtLeastOnce,
-                true,
-                Vec::new(),
-            );
-        }
+        let prefix = format!("{root}/{category}/{device_seg}/");
+        published.retain(|topic, _| !topic.starts_with(&prefix));
     }
 }
 
@@ -282,9 +298,21 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 
     println!("🚀 [CAST] browsing {CAST_SERVICE}");
 
+    // mdns-sd hands back a flume receiver; forward it into a std channel so the
+    // loop below can wait with a timeout and restate on a schedule. The same
+    // shape the other mDNS agents here use.
+    let (event_tx, event_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok(ev) = receiver.recv() {
+            if event_tx.send(ev).is_err() {
+                break;
+            }
+        }
+    });
+
     // What was last published per topic, and when each device arrived. A Cast
-    // speaker re-announces every few seconds forever; without these, all
-    // fifteen attributes and a log line went out each time, saying nothing new.
+    // speaker re-announces every few seconds forever; the log line still
+    // dedupes on that, and the topics deliberately no longer do.
     // Built once: the root is a constant of the crate, not of the device.
     let root = device_root();
     let mut published: std::collections::HashMap<String, String> =
@@ -301,7 +329,24 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut sightings: std::collections::HashMap<String, Sighting> =
         std::collections::HashMap::new();
 
-    while let Ok(event) = receiver.recv() {
+    // The restate clock. Unkept, publishing nothing between mDNS events means
+    // being invisible rather than being unchanged.
+    let mut last_restate = std::time::Instant::now();
+
+    loop {
+        let received = match event_rx.recv_timeout(RESTATE) {
+            Ok(v) => Some(v),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+
+        if last_restate.elapsed() >= RESTATE {
+            last_restate = std::time::Instant::now();
+            restate(&mqtt_client, &published);
+        }
+
+        let Some(event) = received else { continue };
+
         match event {
             ServiceEvent::ServiceResolved(info) => {
                 // TXT keys are Cast-defined:
@@ -363,22 +408,21 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // Drop any entry this device left under a different category
                 // before publishing the current one, so recategorisation moves a
                 // device rather than cloning it.
-                clear_other_categories(&mqtt_client, &sanitize_segment(&friendly), Some(&sanitize_segment(category)));
+                drop_other_categories(&mut published, &sanitize_segment(&friendly), Some(&sanitize_segment(category)));
 
+                // EVERY field, EVERY resolution — and again on the restate
+                // timer. The dedupe that used to live here was free only while
+                // the broker held the last copy; unkept, a skipped write is a
+                // value no later subscriber can ever see. `wrote` now counts
+                // what is NEWS, for the log line only.
                 let mut wrote = 0usize;
                 for (key, value) in DEVICE_KEYS.iter().zip(values) {
                     let topic = format!("{prefix}/{key}");
-                    if published.get(&topic).is_some_and(|prev| *prev == value) {
-                        continue;
+                    if published.get(&topic).is_none_or(|prev| *prev != value) {
+                        wrote += 1;
                     }
                     published.insert(topic.clone(), value.clone());
-                    wrote += 1;
-                    let _ = mqtt_client.publish(
-                        topic,
-                        rumqttc::QoS::AtLeastOnce,
-                        true,
-                        value.into_bytes(),
-                    );
+                    say(&mqtt_client, topic, value.into_bytes());
                 }
 
                 // And the same device as presence.
@@ -430,12 +474,12 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
             }
             ServiceEvent::ServiceRemoved(_stype, fullname) => {
                 // A removal event does not carry the TXT record, so the category
-                // it was filed under is unknown here. Clear the name under every
-                // category rather than leave a ghost in whichever one it used.
+                // it was filed under is unknown here. Drop the name under every
+                // category rather than leave one restating in whichever it used.
                 let instance = sanitize_segment(fullname.trim_end_matches(CAST_SERVICE));
                 println!("   👋 [CAST] removed {fullname}");
-                // keep = None: clear it everywhere.
-                clear_other_categories(&mqtt_client, &instance, None);
+                // keep = None: drop it everywhere.
+                drop_other_categories(&mut published, &instance, None);
                 // Forget both, so a device that comes back is published in full
                 // and starts a NEW spell rather than resuming the old one.
                 published.retain(|topic, _| !topic.contains(&format!("/{instance}/")));
@@ -464,6 +508,39 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The unkept policy, enforced rather than merely documented.
+    ///
+    /// Every publish in this agent goes through `say`, the single place the QoS
+    /// and retain flags are chosen. Most other agents in this tree publish
+    /// retained at QoS 1, so reaching for the client directly is the natural
+    /// thing for a later edit to do — and one such call would put a Cast device announcement
+    /// back into the broker's store, where it keeps answering after the thing
+    /// it describes has left the network. Checked at the source rather than
+    /// left to review.
+    ///
+    /// The needles are assembled at runtime: spelled out literally they would
+    /// appear in this test and match themselves.
+    #[test]
+    fn nothing_this_agent_publishes_is_kept() {
+        let source = include_str!("lib.rs");
+        let call = format!(".{}(", "publish");
+        assert_eq!(
+            source.matches(&call).count(),
+            1,
+            "every publish must go through say(); found a direct client call"
+        );
+
+        let unkept = format!("QoS::At{}Once, false", "Most");
+        assert!(source.contains(&unkept), "say() must publish QoS 0, not retained");
+
+        for kept in [format!("At{}Once", "Least"), format!("Exactly{}", "Once")] {
+            assert!(
+                !source.contains(&kept),
+                "{kept} would queue this agent's messages for absent subscribers"
+            );
+        }
+    }
 
     #[test]
     fn capabilities_decode_known_bits() {
