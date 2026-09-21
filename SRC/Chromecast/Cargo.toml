@@ -11,7 +11,7 @@
 # are all upstream's problem, not ours.
 #
 # Its own workspace, and this is the one asymmetry between the two crates that
-# is NOT an accident: the sibling is a member of the APK:BareMetal workspace
+# is NOT an accident: the sibling is a member of the BareMetal workspace
 # (`Cargo.toml` `members`, "Vendors/Google/Discovery:ChromeCast") and this crate
 # declares `[workspace]` below, so it resolves alone. Same shape as
 # apkaudio-komand and apkaudio-ndi, and it is what keeps a research crate's
@@ -37,4 +37,4 @@ mdns-sd = "0.20"
 rumqttc = "0.24"
 
 # sanitize_segment: the one topic-level sanitiser for the whole namespace.
-apkaudio-contracts = { path = "../../../APK:BareMetal/SRC/contracts/rust" }
+apkaudio-contracts = { path = "../../../../BareMetal/SRC/contracts/rust" }

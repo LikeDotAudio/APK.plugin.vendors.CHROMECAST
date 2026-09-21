@@ -2,7 +2,7 @@
 name = "apkaudio-chromecast"
 version = "0.1.0"
 edition.workspace = true
-workspace = "../../../APK:plugins:Build/SRC"
+workspace = "../../../../discovery/SRC"
 
 # Discovery AND control. `cast_v2` speaks the Cast V2 protocol — TLS to :8009,
 # framed protobuf over virtual channels, heartbeat — and `control` bridges it to
@@ -11,8 +11,8 @@ workspace = "../../../APK:plugins:Build/SRC"
 # somebody's television.
 [dependencies]
 # The container entry point in src/bin/apk-chromecast.rs (PLAN-3316.01).
-apk-plugin-runner = { path = "../../../APK:plugins:Build/SRC/RUNNER" }
-apkaudio-contracts = { path = "../../../APK:BareMetal/SRC/contracts/rust" }
+apk-plugin-runner = { path = "../../../../discovery/SRC/RUNNER" }
+apkaudio-contracts = { path = "../../../../BareMetal/SRC/contracts/rust" }
 mdns-sd = "0.20"
 rumqttc = "0.24"
 
@@ -27,4 +27,4 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 # Cast hardware is not all Google-built — JBL, Sony and Lenovo ship Cast
 # devices — so the OUI in the SLAAC address says who actually made the box.
-apkaudio-maclookup = { path = "../../../APK:lib:MAC_LOOKUP/SRC" }
+apkaudio-maclookup = { path = "../../../../LIBRARY/lib:MAC_LOOKUP/SRC" }
