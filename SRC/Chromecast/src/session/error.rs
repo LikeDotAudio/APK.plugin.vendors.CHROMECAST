@@ -22,7 +22,7 @@ pub enum CastError {
     /// of the variant: a speaker that is off refuses the connection in
     /// milliseconds, a speaker wedged in a fetch it cannot complete accepts
     /// everything and answers nothing. Reported rather than waited out — see
-    /// [`BoundedStatus`], and note that the read behind it is still running.
+    /// [`BoundedStatus`](crate::session::BoundedStatus), and note that the read behind it is still running.
     ///
     /// `waited` is how long THIS call waited. `Duration::ZERO` means an earlier
     /// call's abandoned read is still blocked on the device, so this one opened

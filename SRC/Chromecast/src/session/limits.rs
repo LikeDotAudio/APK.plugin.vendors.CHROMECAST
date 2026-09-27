@@ -23,7 +23,7 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// timeout — while `Garage speaker` on build 1.68 failed in about two.
 pub const DEFAULT_STATUS_CEILING: Duration = Duration::from_secs(10);
 
-/// A ceiling for the restore session at the end of a [`chime`], and NOT the
+/// A ceiling for the restore session at the end of a [`chime`](fn@crate::session::chime), and NOT the
 /// poll's — the two bound different amounts of work.
 ///
 /// [`DEFAULT_STATUS_CEILING`] covers one round trip after a connect. A restore
@@ -36,7 +36,7 @@ pub const DEFAULT_STATUS_CEILING: Duration = Duration::from_secs(10);
 /// Fifteen is under [`DEFAULT_CHIME_SETTLE`], so a restore cannot outlast the
 /// sound it follows, and far under the two-minute inheritance it replaces. The
 /// worst case it buys: a speaker wedged mid-restore is left at the chime's
-/// level, reported as [`RestoreOutcome::Stalled`], instead of parking a command
+/// level, reported as [`RestoreOutcome::Stalled`](crate::session::RestoreOutcome::Stalled), instead of parking a command
 /// thread for the length of a Linux connect timeout while saying nothing.
 /// PLAN-897.02.
 pub const DEFAULT_RESTORE_CEILING: Duration = Duration::from_secs(15);
@@ -46,7 +46,7 @@ pub const DEFAULT_RESTORE_CEILING: Duration = Duration::from_secs(15);
 /// Not the level the device was found at: a bench speaker left at full scale
 /// overnight would ring the hour at full scale, and a chime that startles the
 /// room is a chime somebody unplugs. The level found is restored afterwards —
-/// see [`chime`], which is a free function and not a `Session` method — so this
+/// see [`chime`](fn@crate::session::chime), which is a free function and not a `Session` method — so this
 /// is borrowed, not imposed.
 pub const DEFAULT_CHIME_LEVEL: f32 = 0.35;
 
@@ -54,7 +54,7 @@ pub const DEFAULT_CHIME_LEVEL: f32 = 0.35;
 ///
 /// A CEILING AND, TODAY, ALSO THE DURATION. This said "a ceiling, not a
 /// duration: `Session::chime` returns as soon as the player goes idle", and
-/// [`chime`] has never done that — it sleeps the whole wait with no socket
+/// [`chime`](fn@crate::session::chime) has never done that — it sleeps the whole wait with no socket
 /// held, because nothing watches the device while the sound plays and the only
 /// early exit available would be the blocking poll the module header measures
 /// as unsafe on a stalled device. The receiver's own reported duration does

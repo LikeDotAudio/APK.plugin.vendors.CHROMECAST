@@ -41,8 +41,8 @@ pub fn read_status(
 ///
 /// # What it does not bound
 ///
-/// Only [`Session::status`]. The restore at the end of a [`chime`] has its own
-/// bound now — [`DEFAULT_RESTORE_CEILING`], applied by `bounded_restore`, for
+/// Only [`Session::status`]. The restore at the end of a [`chime`](fn@crate::session::chime) has its own
+/// bound now — [`DEFAULT_RESTORE_CEILING`](crate::session::DEFAULT_RESTORE_CEILING), applied by `bounded_restore`, for
 /// the reason PLAN-897.02 gives: an abandoned restore leaves a speaker at the
 /// chime's level, which is the loudest way any of these verbs can fail.
 ///
