@@ -62,12 +62,9 @@
 //! the two places to look are the firewall on the serving host and whether the
 //! server is bound to a LAN address rather than to loopback. PLAN-658.01.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
-
-use rust_cast::channels::media::Media;
-use rust_cast::channels::receiver::CastDeviceApp;
 
 // Re-exported because they appear in this module's public signatures. A
 // `StreamType` argument on [`Session::load`] that a caller outside this crate
@@ -76,12 +73,14 @@ use rust_cast::channels::receiver::CastDeviceApp;
 pub use rust_cast::channels::media::{PlayerState, StreamType};
 
 use crate::discovery::CastEndpoint;
-use crate::status::DeviceStatus;
 
 mod bounded;
 mod device;
 mod error;
 mod limits;
+mod load;
+mod poll;
+mod transport;
 
 pub use limits::{
     DEFAULT_CHIME_LEVEL, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT, DEFAULT_RESTORE_CEILING,
@@ -89,9 +88,10 @@ pub use limits::{
 };
 pub use error::CastError;
 pub use device::{Session, probe};
+pub use load::{Loaded, guess_content_type};
+pub use poll::{BoundedStatus, read_status};
 
 use bounded::bounded;
-use device::MEDIA_NAMESPACE;
 
 /// Added to a receiver-reported duration before the volume is put back, so the
 /// last note is not clipped by the restore.
@@ -124,198 +124,6 @@ fn chime_wait(duration_secs: Option<f32>, settle: Duration) -> Duration {
 /// restored. Devices quantise: asking for 0.71 and reading 0.70 is the device
 /// behaving correctly, and `set_volume` already says so.
 const VOLUME_STEP_TOLERANCE: f32 = 0.03;
-
-impl Session {
-    /// Resume playback of whatever is loaded.
-    pub fn play(&self) -> Result<PlayerState, CastError> {
-        self.transport(Transport::Play)
-    }
-
-    /// Pause playback.
-    pub fn pause(&self) -> Result<PlayerState, CastError> {
-        self.transport(Transport::Pause)
-    }
-
-    /// Stop playback. Stops the media session, not the app: the receiver stays
-    /// loaded, so the device does not drop back to Backdrop and lose the
-    /// session a user may want to resume.
-    pub fn stop(&self) -> Result<PlayerState, CastError> {
-        self.transport(Transport::Stop)
-    }
-
-    /// Hand the device a sound.
-    ///
-    /// This is the Cast V2 `LOAD` on `urn:x-cast:com.google.cast.media`, and it
-    /// is the one verb that puts new content on a device rather than nudging
-    /// whatever was already there. `play`/`pause`/`stop` are transport over an
-    /// existing session; without this there is none to transport.
-    ///
-    /// The Default Media Receiver is launched first, unconditionally. A `LOAD`
-    /// is addressed to an application's transport, so there has to be one, and
-    /// launching an app that is already running is how the Cast protocol says
-    /// "give me its session" — the receiver answers with the running instance
-    /// rather than restarting it.
-    ///
-    /// **This interrupts whatever the device was doing.** Launching the Default
-    /// Media Receiver over a running Spotify or YouTube session ends it, and
-    /// nothing here can put it back — a sender cannot resume another sender's
-    /// session. Callers that care must check [`Session::status`] first.
-    ///
-    /// `content_id` is a URL the DEVICE will fetch, from its own network
-    /// position. `content_type` is the MIME type the device is told to expect;
-    /// [`guess_content_type`] covers the handful of extensions a chime or a
-    /// test tone actually arrives as.
-    pub fn load(
-        &self,
-        content_id: &str,
-        content_type: &str,
-        stream_type: StreamType,
-    ) -> Result<Loaded, CastError> {
-        let app = self
-            .device
-            .receiver
-            .launch_app(&CastDeviceApp::DefaultMediaReceiver)?;
-
-        // The media channel lives behind the app's transport, not the platform
-        // receiver — same virtual connection `now_playing` opens to read.
-        self.device
-            .connection
-            .connect(app.transport_id.to_string())?;
-
-        let media = Media {
-            content_id: content_id.to_string(),
-            stream_type,
-            content_type: content_type.to_string(),
-            metadata: None,
-            duration: None,
-        };
-
-        let status = self
-            .device
-            .media
-            .load(app.transport_id.clone(), app.session_id.clone(), &media)?;
-
-        let entry = status.entries.first();
-        Ok(Loaded {
-            player_state: entry
-                .map(|e| {
-                    accepted_state(
-                        e.player_state,
-                        e.idle_reason.is_some(),
-                        e.extended_status.is_some(),
-                    )
-                })
-                .unwrap_or(PlayerState::Idle),
-            media_session_id: entry.map(|e| e.media_session_id),
-            // The receiver fills this in once it has read enough of the stream
-            // to know. Absent is normal on the LOAD response itself.
-            duration_secs: entry.and_then(|e| e.media.as_ref()).and_then(|m| m.duration),
-            // Carried because a LOAD that the receiver ACCEPTED and then could
-            // not play answers `Ok` with `Idle` here, and this field is the
-            // only thing that says why. Dropping it is how a chime that never
-            // made a sound reads as a chime that worked.
-            // Uppercased, to the SAME spelling `status.rs:210` produces.
-            // Upstream has no `Display` for `IdleReason`, so `Debug` is the
-            // name — and `Debug` gives `Error`, while the wire and `status.rs`
-            // both say `ERROR`. Two spellings of one reason inside one crate
-            // is a comparison waiting to fail; PLAN-896.01 made them one.
-            idle_reason: entry
-                .and_then(|e| e.idle_reason.as_ref())
-                .map(|r| format!("{r:?}").to_uppercase()),
-        })
-    }
-
-    /// Every transport command needs the same two ids, and the only way to
-    /// learn them is to ask — so resolve them once, here, rather than making
-    /// each caller carry a stale transport id around.
-    fn transport(&self, action: Transport) -> Result<PlayerState, CastError> {
-        let receiver = self.device.receiver.get_status()?;
-        let app = receiver
-            .applications
-            .first()
-            .filter(|a| a.namespaces.iter().any(|ns| ns == MEDIA_NAMESPACE))
-            .ok_or(CastError::NoMediaSession)?;
-
-        self.device
-            .connection
-            .connect(app.transport_id.to_string())?;
-        let media = self
-            .device
-            .media
-            .get_status(app.transport_id.to_string(), None)?;
-        let entry = media.entries.first().ok_or(CastError::NoMediaSession)?;
-        let session = entry.media_session_id;
-        let destination = app.transport_id.to_string();
-
-        let result = match action {
-            Transport::Play => self.device.media.play(destination, session)?,
-            Transport::Pause => self.device.media.pause(destination, session)?,
-            Transport::Stop => self.device.media.stop(destination, session)?,
-        };
-        Ok(result.player_state)
-    }
-}
-
-enum Transport {
-    Play,
-    Pause,
-    Stop,
-}
-
-/// What a LOAD reply actually means, as a player state.
-///
-/// The top-level `playerState` of a LOAD reply is `IDLE` on every device on
-/// this bench, whether the load goes on to play or not: the receiver has taken
-/// the request and has not started yet, and it says so in
-/// `extendedStatus.playerState: LOADING` rather than in the field a caller
-/// reads. Reporting the top-level field alone turns *about to try* into *doing
-/// nothing* — which is exactly how a LOAD that never made a sound read as a
-/// LOAD that worked, and cost a bench session to find.
-///
-/// So an `IDLE` with no `idleReason` and an `extendedStatus` present is
-/// reported as [`PlayerState::Buffering`]; upstream defines that as "in PLAY
-/// mode but not actively playing content", which is what LOADING is. An `IDLE`
-/// that carries a reason is left exactly as it came: the reason IS the outcome,
-/// and promoting it would hide a failure behind a hopeful state.
-fn accepted_state(state: PlayerState, has_idle_reason: bool, loading: bool) -> PlayerState {
-    if state == PlayerState::Idle && !has_idle_reason && loading {
-        PlayerState::Buffering
-    } else {
-        state
-    }
-}
-
-/// What one `LOAD` produced.
-///
-/// **This is the receiver ACCEPTING the request, not the sound being made.**
-/// The outcome — `LOAD_FAILED`, or a `FINISHED` when the content ends — arrives
-/// in a later, *unsolicited* `MEDIA_STATUS` that `rust_cast`'s `media.load()`
-/// filters out, because it matches only the reply carrying its own `requestId`.
-/// Nothing here waits for it, and that is deliberate: a `Garage speaker` on
-/// build 1.68 answered `LOAD_FAILED` about two seconds later, but a
-/// `Family Room speaker` handed a URL it could not open answered **none** of
-/// sixteen `GET_STATUS` requests over the following eight seconds — it was
-/// still inside the fetch's own TCP timeout. A blocking poll here would hang
-/// the caller for minutes on that device.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Loaded {
-    /// What the LOAD reply means, as a player state — see [`accepted_state`].
-    ///
-    /// `Buffering` here is *accepted and loading*, which is as much as a LOAD
-    /// reply can honestly say. It is not a promise of sound.
-    pub player_state: PlayerState,
-    /// The receiver's id for this playback, when it gave one.
-    pub media_session_id: Option<i32>,
-    /// How long the receiver thinks the content is, when it already knows.
-    pub duration_secs: Option<f32>,
-    /// Why the player is idle, when it is and the receiver said. `ERROR` here
-    /// alongside an `Ok` return is a LOAD the device took and could not play.
-    ///
-    /// Usually absent in a LOAD reply, and its absence is not good news — see
-    /// the type's own note above. It is the field to read on a *status* poll,
-    /// where the receiver has had time to answer.
-    pub idle_reason: Option<String>,
-}
 
 /// What one chime did, and whether it actually put the device back.
 ///
@@ -467,34 +275,6 @@ fn state_is_sounding(player_state: &str) -> bool {
     player_state.eq_ignore_ascii_case("PLAYING")
         || player_state.eq_ignore_ascii_case("BUFFERING")
         || player_state.eq_ignore_ascii_case("LOADING")
-}
-
-/// The MIME type to tell a Cast device to expect, from a URL's extension.
-///
-/// A guess, and deliberately a small one: the receiver rejects a LOAD whose
-/// `contentType` it cannot play, so the failure mode of a wrong answer here is
-/// a clear protocol error rather than silence. `audio/mpeg` is the fallback
-/// because every Cast device plays MP3 and a chime is an MP3 far more often
-/// than it is anything else.
-pub fn guess_content_type(content_id: &str) -> &'static str {
-    // Query strings and fragments are not part of the filename.
-    let path = content_id
-        .split(['?', '#'])
-        .next()
-        .unwrap_or(content_id);
-    let extension = path
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    match extension.as_str() {
-        "wav" => "audio/wav",
-        "ogg" | "opus" => "audio/ogg",
-        "flac" => "audio/flac",
-        "m4a" | "aac" => "audio/mp4",
-        "webm" => "audio/webm",
-        _ => "audio/mpeg",
-    }
 }
 
 /// Ring one sound on a device and put the device back the way it was found.
@@ -754,168 +534,11 @@ fn restore_now(
     }
 }
 
-/// Open a session, read status, close. The whole poll in one call.
-pub fn read_status(
-    endpoint: &CastEndpoint,
-    connect_timeout: Duration,
-) -> Result<DeviceStatus, CastError> {
-    Session::open(endpoint, connect_timeout)?.status()
-}
-
-/// A status poll on one device that cannot outlast a declared ceiling.
-///
-/// # What it is for
-///
-/// [`read_status`] is the honest one-shot and it has no bound: it opens a
-/// session and asks, and a device that answers nothing holds the calling thread
-/// until the OS gives up. That is fine for `cast-menu`, where a person is
-/// watching and can press ctrl-C. It is not fine for a poll loop, and the
-/// measured trigger is one this crate can cause itself — hand a device a `LOAD`
-/// for a URL it cannot open and it may sit inside that fetch's TCP timeout
-/// answering nothing, so the poll that follows the chime is the one that wedges.
-///
-/// # Why it is a struct and not a function argument
-///
-/// The `outstanding` flag has to survive between calls. A bare
-/// `read_status_bounded(endpoint, ceiling)` would spawn a fresh abandoned thread
-/// on every tick of a poll loop for as long as the device stayed wedged; this
-/// holds the flag beside the endpoint, so the second call through the same
-/// poller costs nothing and still reports the fault.
-///
-/// # What it does not bound
-///
-/// Only [`Session::status`]. The restore at the end of a [`chime`] has its own
-/// bound now — [`DEFAULT_RESTORE_CEILING`], applied by `bounded_restore`, for
-/// the reason PLAN-897.02 gives: an abandoned restore leaves a speaker at the
-/// chime's level, which is the loudest way any of these verbs can fail.
-///
-/// `load` and the transport verbs are unbounded still — they are one-shot,
-/// caller-initiated, and each already runs on its own thread in the agent, so
-/// a wedged one stalls a command rather than the agent. That is a containment
-/// and not a bound, and it was a deliberate stopping point rather than an
-/// oversight: bounding them means a `BoundedDevice` holding one outstanding
-/// flag for the whole endpoint, and nothing has yet needed it.
-pub struct BoundedStatus {
-    endpoint: CastEndpoint,
-    connect_timeout: Duration,
-    ceiling: Duration,
-    outstanding: Arc<AtomicBool>,
-}
-
-impl BoundedStatus {
-    /// One poller per device. Hold it for the life of the poll loop — a fresh
-    /// one every tick would forget that the last read was abandoned.
-    pub fn new(endpoint: CastEndpoint, connect_timeout: Duration, ceiling: Duration) -> Self {
-        BoundedStatus {
-            endpoint,
-            connect_timeout,
-            ceiling,
-            outstanding: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    /// The ceiling this poller was built with.
-    pub fn ceiling(&self) -> Duration {
-        self.ceiling
-    }
-
-    /// Is a read this poller abandoned still blocked on the device?
-    ///
-    /// True is not a guess: the flag is cleared by the worker itself, so it goes
-    /// false the moment the abandoned read actually ends.
-    pub fn stalled(&self) -> bool {
-        self.outstanding.load(Ordering::SeqCst)
-    }
-
-    /// The device the poller was built for.
-    pub fn endpoint(&self) -> &CastEndpoint {
-        &self.endpoint
-    }
-
-    /// Open, ask, close — within the ceiling, or report that it was abandoned.
-    ///
-    /// The whole session is built inside the worker rather than passed to it:
-    /// `rust_cast` without its `thread_safe` feature holds a `CastDevice` in
-    /// `Rc`, so a [`Session`] is not `Send` and cannot cross a thread boundary.
-    /// Only the [`DeviceStatus`] comes back, and it is plain data.
-    ///
-    /// A worker that panicked is reported as [`CastError::Stalled`] too. From
-    /// the caller's side the fact is the same — no status, and not from this
-    /// call — and the panic itself is already on stderr where it belongs.
-    pub fn read_status(&self) -> Result<DeviceStatus, CastError> {
-        let endpoint = self.endpoint.clone();
-        let connect_timeout = self.connect_timeout;
-        let outcome = bounded(self.ceiling, &self.outstanding, move || {
-            Session::open(&endpoint, connect_timeout).and_then(|s| s.status())
-        });
-        match outcome {
-            Ok(result) => result,
-            Err((_fault, waited)) => Err(CastError::Stalled {
-                host: self.endpoint.host.clone(),
-                port: self.endpoint.port,
-                waited,
-            }),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Instant;
     use super::bounded::tests::NEVER;
-
-    #[test]
-    fn content_type_is_read_off_the_extension_not_the_host() {
-        assert_eq!(guess_content_type("http://h/chime.wav"), "audio/wav");
-        assert_eq!(guess_content_type("http://h/a.b/chime.flac"), "audio/flac");
-        assert_eq!(guess_content_type("http://h/chime.OGG"), "audio/ogg");
-        // A dotted host with no extension must not be read as one.
-        assert_eq!(guess_content_type("http://44.44.44.156/chime"), "audio/mpeg");
-    }
-
-    #[test]
-    fn a_query_is_not_part_of_the_filename() {
-        assert_eq!(guess_content_type("http://h/chime.wav?v=2"), "audio/wav");
-        assert_eq!(guess_content_type("http://h/chime.wav#t=0"), "audio/wav");
-        // and the query's own dots do not become the extension
-        assert_eq!(guess_content_type("http://h/chime?f=x.mp3"), "audio/mpeg");
-    }
-
-    // The shape every LOAD reply on this bench came back in, on three devices:
-    // IDLE, no idleReason, extendedStatus LOADING. Reported as Idle it reads as
-    // "the device did nothing", which is the false negative this maps away.
-    #[test]
-    fn an_accepted_load_does_not_report_as_idle() {
-        assert_eq!(
-            accepted_state(PlayerState::Idle, false, true),
-            PlayerState::Buffering
-        );
-    }
-
-    // An idleReason IS the outcome. Promoting it would hide a failure behind a
-    // hopeful state, which is the exact defect in the other direction.
-    #[test]
-    fn a_reason_for_being_idle_survives_the_mapping() {
-        assert_eq!(
-            accepted_state(PlayerState::Idle, true, true),
-            PlayerState::Idle
-        );
-        assert_eq!(
-            accepted_state(PlayerState::Idle, true, false),
-            PlayerState::Idle
-        );
-    }
-
-    // Idle with neither a reason nor an extendedStatus is a receiver that has
-    // genuinely nothing loaded, and must not be dressed up as buffering.
-    #[test]
-    fn an_idle_receiver_with_nothing_loaded_stays_idle() {
-        assert_eq!(
-            accepted_state(PlayerState::Idle, false, false),
-            PlayerState::Idle
-        );
-    }
 
     // The restore at the end of a chime is four round trips against hardware,
     // and before PLAN-897.02 the caller waited for all of them with no bound.
@@ -1129,18 +752,5 @@ mod tests {
         assert!(!state_is_sounding("PAUSED"));
         assert!(!state_is_sounding("IDLE"));
         assert!(!state_is_sounding(""));
-    }
-
-    // Every state the receiver states outright is passed through untouched.
-    #[test]
-    fn a_state_the_receiver_stated_is_never_rewritten() {
-        for state in [
-            PlayerState::Playing,
-            PlayerState::Buffering,
-            PlayerState::Paused,
-        ] {
-            assert_eq!(accepted_state(state, false, true), state);
-            assert_eq!(accepted_state(state, false, false), state);
-        }
     }
 }
