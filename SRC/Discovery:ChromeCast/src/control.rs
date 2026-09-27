@@ -214,6 +214,14 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
                      .../Control/<Verb> instead. Payload dropped: {payload:?}"
                 );
             }
+            // OUR OWN STATE, ECHOED BACK. `Device/#` hears every leaf discovery
+            // publishes under the same prefix — the DEVICE_KEYS fields and the
+            // runner's presence link — so each was reported as "unhandled",
+            // thirteen lines per device per replay (649 of each in 30 min on the
+            // bench). They are state this crate wrote, not commands; skipped in
+            // silence (PLAN-3368.01).
+            [leaf] if crate::DEVICE_KEYS.contains(leaf)
+                || *leaf == apk_plugin_runner::presence::LINK_LEAF => {}
             // AND EVERYTHING ELSE SAYS SO TOO. A topic that arrives on a
             // subscription this crate asked for and is then discarded without a
             // word is the failure mode that hid the `Write` case above for as

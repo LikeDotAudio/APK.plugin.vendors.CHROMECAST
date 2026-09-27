@@ -134,7 +134,7 @@ fn restate(mqtt_client: &rumqttc::Client, published: &std::collections::HashMap<
     }
 }
 
-const DEVICE_KEYS: [&str; 15] = [
+pub(crate) const DEVICE_KEYS: [&str; 15] = [
     "friendly_name",
     "model",
     "device_type",
