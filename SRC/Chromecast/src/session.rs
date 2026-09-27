@@ -62,16 +62,12 @@
 //! the two places to look are the firewall on the serving host and whether the
 //! server is bound to a LAN address rather than to loopback. PLAN-658.01.
 
-use std::io;
-use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use rust_cast::CastDevice;
 use rust_cast::channels::media::Media;
-use rust_cast::channels::receiver::{CastDeviceApp, Volume};
+use rust_cast::channels::receiver::CastDeviceApp;
 
 // Re-exported because they appear in this module's public signatures. A
 // `StreamType` argument on [`Session::load`] that a caller outside this crate
@@ -80,94 +76,22 @@ use rust_cast::channels::receiver::{CastDeviceApp, Volume};
 pub use rust_cast::channels::media::{PlayerState, StreamType};
 
 use crate::discovery::CastEndpoint;
-use crate::status::{DeviceStatus, NowPlaying, from_receiver};
+use crate::status::DeviceStatus;
 
-/// The platform receiver every Cast device answers on.
-const RECEIVER_ID: &str = "receiver-0";
+mod bounded;
+mod device;
+mod error;
+mod limits;
 
-/// An app that advertises this namespace has a media session worth asking about.
-const MEDIA_NAMESPACE: &str = "urn:x-cast:com.google.cast.media";
+pub use limits::{
+    DEFAULT_CHIME_LEVEL, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT, DEFAULT_RESTORE_CEILING,
+    DEFAULT_STATUS_CEILING,
+};
+pub use error::CastError;
+pub use device::{Session, probe};
 
-/// Backdrop — the ambient photo screensaver. It is an app, so the receiver
-/// reports it as one, but nothing is playing and it must not read as casting.
-const BACKDROP_APP_ID: &str = "E8C28D3C";
-
-/// How long to wait for the TCP port before giving up on a device.
-pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-
-/// Longest a bounded status read makes its caller wait before abandoning it.
-///
-/// A ceiling this crate declares, because the alternative is inheriting the
-/// OS's: a device that takes the TLS handshake and then answers nothing blocks
-/// on a socket `rust_cast` owns, and on Linux that read ends when the kernel
-/// gives up on the connection — minutes, not seconds.
-///
-/// Ten seconds is two heartbeat intervals. The module header measures a whole
-/// poll at well under one, and [`DEFAULT_CONNECT_TIMEOUT`] already spends three
-/// of the ten, so a slow-but-answering device is never abandoned by this bound
-/// while a wedged one costs a caller ten seconds instead of a hundred and
-/// twenty. Measured 2026-09-07: `Family Room speaker` answered none of sixteen
-/// `GET_STATUS` requests over eight seconds — it was inside a fetch's own TCP
-/// timeout — while `Garage speaker` on build 1.68 failed in about two.
-pub const DEFAULT_STATUS_CEILING: Duration = Duration::from_secs(10);
-
-/// A ceiling for the restore session at the end of a [`chime`], and NOT the
-/// poll's — the two bound different amounts of work.
-///
-/// [`DEFAULT_STATUS_CEILING`] covers one round trip after a connect. A restore
-/// is up to four: `SET_VOLUME`, sometimes `SET_MUTED`, and the `GET_STATUS`
-/// that reads the level back, on top of the same connect. Giving it the poll's
-/// ten seconds would abandon a slow-but-answering device partway through
-/// putting the volume back, which is the one failure this crate has already
-/// made once for real.
-///
-/// Fifteen is under [`DEFAULT_CHIME_SETTLE`], so a restore cannot outlast the
-/// sound it follows, and far under the two-minute inheritance it replaces. The
-/// worst case it buys: a speaker wedged mid-restore is left at the chime's
-/// level, reported as [`RestoreOutcome::Stalled`], instead of parking a command
-/// thread for the length of a Linux connect timeout while saying nothing.
-/// PLAN-897.02.
-pub const DEFAULT_RESTORE_CEILING: Duration = Duration::from_secs(15);
-
-/// How loud a chime rings when the caller does not say.
-///
-/// Not the level the device was found at: a bench speaker left at full scale
-/// overnight would ring the hour at full scale, and a chime that startles the
-/// room is a chime somebody unplugs. The level found is restored afterwards —
-/// see [`chime`], which is a free function and not a `Session` method — so this
-/// is borrowed, not imposed.
-pub const DEFAULT_CHIME_LEVEL: f32 = 0.35;
-
-/// Longest a chime is allowed to hold a device before its volume is put back.
-///
-/// A CEILING AND, TODAY, ALSO THE DURATION. This said "a ceiling, not a
-/// duration: `Session::chime` returns as soon as the player goes idle", and
-/// [`chime`] has never done that — it sleeps the whole wait with no socket
-/// held, because nothing watches the device while the sound plays and the only
-/// early exit available would be the blocking poll the module header measures
-/// as unsafe on a stalled device. The receiver's own reported duration does
-/// shorten the wait when it gave one, capped by this. Corrected against the
-/// code by PLAN-896.01.
-///
-/// AND THE EARLY EXIT IS REFUSED, NOT DEFERRED — PLAN-896.02, ruled 2026-09-10.
-/// The exit condition would be `now_playing.idle_reason` becoming `Some`, and
-/// the only way to see it is to ask the device while the sound plays. The
-/// module header above measures what that costs on the device that needs it
-/// most: a `Family Room speaker` handed a URL it could not open answered NONE of
-/// sixteen `GET_STATUS` requests over eight seconds, because it was inside the
-/// fetch's own TCP timeout and `rust_cast` exposes no socket a read timeout can
-/// be set on. A bounded worker thread could abandon that read, but the thread
-/// behind it stays wedged for as long as the device holds it, and the wait it
-/// would shorten is already bounded — by the receiver's own duration when it
-/// gives one and by this ceiling when it does not. Buying seconds off a chime
-/// with a thread that may never come back is the wrong trade, so the blind
-/// sleep is the contract rather than a placeholder for one. `chime_wait` below
-/// is the whole of the arithmetic and is testable on its own.
-///
-/// It exists because the restore must happen even when the device never reports
-/// finishing — a stream that stalls must not leave the speaker parked at the
-/// chime's level forever.
-pub const DEFAULT_CHIME_SETTLE: Duration = Duration::from_secs(20);
+use bounded::bounded;
+use device::MEDIA_NAMESPACE;
 
 /// Added to a receiver-reported duration before the volume is put back, so the
 /// last note is not clipped by the restore.
@@ -201,201 +125,7 @@ fn chime_wait(duration_secs: Option<f32>, settle: Duration) -> Duration {
 /// behaving correctly, and `set_volume` already says so.
 const VOLUME_STEP_TOLERANCE: f32 = 0.03;
 
-/// What can go wrong talking to a Cast device.
-#[derive(Debug)]
-pub enum CastError {
-    /// The control port did not answer inside the connect timeout. Normal:
-    /// devices sleep, and mDNS records outlive the box that published them.
-    Unreachable {
-        host: String,
-        port: u16,
-        source: io::Error,
-    },
-    /// The port answered, the handshake completed, and then the device said
-    /// nothing inside the declared ceiling.
-    ///
-    /// **Not [`CastError::Unreachable`]**, and the difference is the whole point
-    /// of the variant: a speaker that is off refuses the connection in
-    /// milliseconds, a speaker wedged in a fetch it cannot complete accepts
-    /// everything and answers nothing. Reported rather than waited out — see
-    /// [`BoundedStatus`], and note that the read behind it is still running.
-    ///
-    /// `waited` is how long THIS call waited. `Duration::ZERO` means an earlier
-    /// call's abandoned read is still blocked on the device, so this one opened
-    /// no socket at all and spent nothing finding that out.
-    Stalled {
-        host: String,
-        port: u16,
-        waited: Duration,
-    },
-    /// Anything the library reports once the socket is up.
-    Protocol(rust_cast::errors::Error),
-    /// Asked to control playback on a device with nothing loaded.
-    NoMediaSession,
-}
-
-impl std::fmt::Display for CastError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CastError::Unreachable { host, port, source } => {
-                write!(f, "{host}:{port} unreachable: {source}")
-            }
-            CastError::Stalled {
-                host,
-                port,
-                waited,
-            } if waited.is_zero() => write!(
-                f,
-                "{host}:{port} stalled: an earlier read is still blocked on it"
-            ),
-            CastError::Stalled {
-                host,
-                port,
-                waited,
-            } => write!(
-                f,
-                "{host}:{port} stalled: handshake taken, nothing answered in {:.1}s",
-                waited.as_secs_f32()
-            ),
-            CastError::Protocol(e) => write!(f, "cast protocol: {e}"),
-            CastError::NoMediaSession => write!(f, "no media session on this device"),
-        }
-    }
-}
-
-impl std::error::Error for CastError {}
-
-impl From<rust_cast::errors::Error> for CastError {
-    fn from(e: rust_cast::errors::Error) -> Self {
-        CastError::Protocol(e)
-    }
-}
-
-/// An open Cast V2 session against one device.
-///
-/// `'static` rather than borrowed: every id handed to the library is an owned
-/// `String` or a `&'static str` const, so the session never borrows from the
-/// endpoint that produced it and can outlive it.
-pub struct Session {
-    device: CastDevice<'static>,
-    label: String,
-    host: String,
-    port: u16,
-}
-
 impl Session {
-    /// Open a session, or fail fast if the device is not answering.
-    ///
-    /// The pre-probe is not redundant with the library's own connect: a bare
-    /// `TcpStream::connect` has no timeout, so a device that is powered down
-    /// but still in the mDNS cache would hang the caller for the OS default —
-    /// on Linux, over two minutes.
-    pub fn open(endpoint: &CastEndpoint, connect_timeout: Duration) -> Result<Session, CastError> {
-        probe(&endpoint.host, endpoint.port, connect_timeout).map_err(|source| {
-            CastError::Unreachable {
-                host: endpoint.host.clone(),
-                port: endpoint.port,
-                source,
-            }
-        })?;
-
-        // Cast devices present a self-signed certificate chained to Google's
-        // own Cast CA, which is in no system trust store. Verifying the host
-        // therefore fails on every genuine device; the library's
-        // `connect_without_host_verification` is the intended entry point, and
-        // this is the standard way every Cast client on the network behaves.
-        let device = CastDevice::connect_without_host_verification(
-            endpoint.host.clone(),
-            endpoint.port,
-        )?;
-        device.connection.connect(RECEIVER_ID.to_string())?;
-
-        Ok(Session {
-            device,
-            label: endpoint.label().to_string(),
-            host: endpoint.host.clone(),
-            port: endpoint.port,
-        })
-    }
-
-    /// Read receiver status, and media status when there is media to read.
-    pub fn status(&self) -> Result<DeviceStatus, CastError> {
-        let receiver = self.device.receiver.get_status()?;
-        let (app_id, app_display_name, app_status_text, session_id, transport_id) =
-            from_receiver(&receiver);
-
-        let now_playing = self.now_playing(&receiver)?;
-
-        Ok(DeviceStatus {
-            friendly_name: self.label.clone(),
-            host: self.host.clone(),
-            port: self.port,
-            volume_level: receiver.volume.level,
-            muted: receiver.volume.muted,
-            standby: receiver.is_stand_by,
-            active_input: receiver.is_active_input,
-            app_id,
-            app_display_name,
-            app_status_text,
-            session_id,
-            transport_id,
-            now_playing,
-            polled_at_unix: unix_now(),
-        })
-    }
-
-    /// Media status for the foreground app, if it has any.
-    ///
-    /// Returns `Ok(None)` — not an error — for a device sitting on Backdrop or
-    /// on an app with no media channel. "Nothing is playing" is an answer.
-    fn now_playing(
-        &self,
-        receiver: &rust_cast::channels::receiver::Status,
-    ) -> Result<Option<NowPlaying>, CastError> {
-        let Some(app) = receiver.applications.first() else {
-            return Ok(None);
-        };
-        if app.app_id == BACKDROP_APP_ID
-            || !app.namespaces.iter().any(|ns| ns == MEDIA_NAMESPACE)
-        {
-            return Ok(None);
-        }
-
-        // The media channel lives behind the app's transport, not the platform
-        // receiver, so it needs its own virtual connection first.
-        self.device
-            .connection
-            .connect(app.transport_id.to_string())?;
-        let media = self
-            .device
-            .media
-            .get_status(app.transport_id.to_string(), None)?;
-
-        Ok(media.entries.first().map(NowPlaying::from_entry))
-    }
-
-    /// Set the volume. `level` is 0.0 – 1.0 and is clamped, because the device
-    /// treats an out-of-range value as a protocol error rather than saturating.
-    ///
-    /// Returns the level the device actually adopted — devices with a volume
-    /// step quantise, so asking for 0.33 and reading back 0.35 is correct
-    /// behaviour, not a bug to paper over.
-    pub fn set_volume(&self, level: f32) -> Result<Volume, CastError> {
-        Ok(self.device.receiver.set_volume(level.clamp(0.0, 1.0))?)
-    }
-
-    /// Mute or unmute. Independent of level: unmuting restores the level that
-    /// was already set, it does not change it.
-    ///
-    /// `set_volume` is the whole volume surface upstream — it takes anything
-    /// convertible into a `Volume`, and the library's `From<bool>` builds the
-    /// mute-only form (`level: None`). Passing a bool therefore changes the
-    /// mute state and leaves the level untouched; passing an f32 does the
-    /// reverse. That is why both methods here call the same function.
-    pub fn set_muted(&self, muted: bool) -> Result<Volume, CastError> {
-        Ok(self.device.receiver.set_volume(muted)?)
-    }
-
     /// Resume playback of whatever is loaded.
     pub fn play(&self) -> Result<PlayerState, CastError> {
         self.transport(Transport::Play)
@@ -523,15 +253,6 @@ impl Session {
             Transport::Stop => self.device.media.stop(destination, session)?,
         };
         Ok(result.player_state)
-    }
-}
-
-impl Drop for Session {
-    /// Say goodbye rather than dropping the socket on the floor. A Cast device
-    /// holds a slot for a sender that vanished, and a device that has been
-    /// polled all day by a process that never disconnects accumulates them.
-    fn drop(&mut self) {
-        let _ = self.device.connection.disconnect(RECEIVER_ID.to_string());
     }
 }
 
@@ -774,30 +495,6 @@ pub fn guess_content_type(content_id: &str) -> &'static str {
         "webm" => "audio/webm",
         _ => "audio/mpeg",
     }
-}
-
-/// Is anything listening on the Cast port, within `timeout`?
-pub fn probe(host: &str, port: u16, timeout: Duration) -> io::Result<()> {
-    let mut last = io::Error::new(io::ErrorKind::NotFound, "no address resolved");
-    for addr in (host, port).to_socket_addrs()? {
-        match TcpStream::connect_timeout(&addr, timeout) {
-            Ok(stream) => {
-                // Nothing is sent on this socket; it exists only to prove the
-                // port answers before the library opens one with no timeout.
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-                return Ok(());
-            }
-            Err(e) => last = e,
-        }
-    }
-    Err(last)
-}
-
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 /// Ring one sound on a device and put the device back the way it was found.
@@ -1065,79 +762,6 @@ pub fn read_status(
     Session::open(endpoint, connect_timeout)?.status()
 }
 
-/// Why a bounded wait produced no answer.
-///
-/// Private: the three cases exist so the tests can name them, and every one of
-/// them reaches a caller as a [`CastError::Stalled`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum WaitFault {
-    /// The ceiling expired. The worker was ABANDONED, not cancelled.
-    Ceiling,
-    /// A worker from an earlier call is still running, so nothing was started.
-    Outstanding,
-    /// The worker dropped its sender without answering — it panicked.
-    Vanished,
-}
-
-/// Run `work` on its own thread and give up on it after `ceiling`.
-///
-/// # This does not cancel anything
-///
-/// Rust cannot kill a thread, and the read this bounds is inside a socket
-/// `rust_cast` neither exposes nor lets anyone shut down — so on expiry the
-/// worker is **left running**. It unwinds on its own whenever the OS finally
-/// errors the blocked read, and `Session`'s `Drop` says goodbye to the device at
-/// that point. What is bounded is the CALLER's wait, and calling it a timeout
-/// without saying that is how the next reader concludes the socket was closed.
-///
-/// # Which is why `outstanding` exists
-///
-/// One abandoned thread per wedged device is a cost; one per poll for the two
-/// minutes a Linux connect takes to fail is a leak. `outstanding` is set before
-/// the worker starts and cleared by the worker on its way out **however it
-/// leaves**, so a caller in a loop can be told [`WaitFault::Outstanding`] and
-/// spend no second thread on a device that is already known to be wedged.
-fn bounded<T, F>(
-    ceiling: Duration,
-    outstanding: &Arc<AtomicBool>,
-    work: F,
-) -> Result<T, (WaitFault, Duration)>
-where
-    F: FnOnce() -> T + Send + 'static,
-    T: Send + 'static,
-{
-    // `swap` rather than load-then-store: two callers arriving together must
-    // not both read `false` and both spawn.
-    if outstanding.swap(true, Ordering::SeqCst) {
-        return Err((WaitFault::Outstanding, Duration::ZERO));
-    }
-
-    let (tx, rx) = mpsc::channel();
-    let flag = Arc::clone(outstanding);
-    let started = Instant::now();
-    std::thread::spawn(move || {
-        // A guard, not a trailing statement: the flag has to clear even when
-        // the work panics, or one panic wedges the endpoint for the process's
-        // lifetime with nothing actually blocked on it.
-        let _clear = ClearOnDrop(flag);
-        let _ = tx.send(work());
-    });
-
-    match rx.recv_timeout(ceiling) {
-        Ok(value) => Ok(value),
-        Err(RecvTimeoutError::Timeout) => Err((WaitFault::Ceiling, started.elapsed())),
-        Err(RecvTimeoutError::Disconnected) => Err((WaitFault::Vanished, started.elapsed())),
-    }
-}
-
-struct ClearOnDrop(Arc<AtomicBool>);
-
-impl Drop for ClearOnDrop {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
-
 /// A status poll on one device that cannot outlast a declared ceiling.
 ///
 /// # What it is for
@@ -1238,6 +862,8 @@ impl BoundedStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
+    use super::bounded::tests::NEVER;
 
     #[test]
     fn content_type_is_read_off_the_extension_not_the_host() {
@@ -1291,103 +917,6 @@ mod tests {
         );
     }
 
-    // --- the ceiling, asserted without hardware -------------------------
-    //
-    // The thing under test is the WAIT, not the socket. A closure that sleeps is
-    // a device that answers nothing, and it is the only shape of this fault a
-    // test can create on a machine with no wedged speaker on it. Sub-second
-    // durations throughout: a ceiling test that takes ten seconds is a ceiling
-    // test somebody deletes.
-
-    /// Long enough that no scheduler hiccup makes it look like the ceiling.
-    const NEVER: Duration = Duration::from_secs(30);
-
-    #[test]
-    fn a_wait_that_would_never_end_returns_at_the_ceiling() {
-        let flag = Arc::new(AtomicBool::new(false));
-        let started = Instant::now();
-        let outcome = bounded(Duration::from_millis(50), &flag, || {
-            std::thread::sleep(NEVER);
-            7u8
-        });
-        let waited = started.elapsed();
-
-        assert!(matches!(outcome, Err((WaitFault::Ceiling, _))));
-        // The bound is the point: the caller is back long before the work is.
-        assert!(waited < Duration::from_secs(1), "waited {waited:?}");
-    }
-
-    #[test]
-    fn work_inside_the_ceiling_comes_back_with_its_answer() {
-        let flag = Arc::new(AtomicBool::new(false));
-        assert_eq!(bounded(Duration::from_secs(5), &flag, || 42u8), Ok(42));
-        // And the flag is clear, so the next call is free to spawn. The worker
-        // clears it on its way out, which has already happened by the time its
-        // value arrived here -- but not necessarily observably, so wait for it.
-        assert!(settles_false(&flag), "flag still set after a clean return");
-    }
-
-    // The leak this guards: one abandoned thread per wedged device is a cost, one
-    // per poll for the two minutes a Linux connect takes to fail is a leak.
-    #[test]
-    fn a_second_call_while_the_first_is_abandoned_starts_nothing() {
-        let flag = Arc::new(AtomicBool::new(false));
-        let spawned = Arc::new(AtomicBool::new(false));
-
-        let first = {
-            let spawned = Arc::clone(&spawned);
-            bounded(Duration::from_millis(50), &flag, move || {
-                spawned.store(true, Ordering::SeqCst);
-                std::thread::sleep(NEVER);
-            })
-        };
-        assert!(matches!(first, Err((WaitFault::Ceiling, _))));
-        assert!(flag.load(Ordering::SeqCst), "an abandoned read must stay flagged");
-
-        spawned.store(false, Ordering::SeqCst);
-        let second = {
-            let spawned = Arc::clone(&spawned);
-            bounded(Duration::from_millis(50), &flag, move || {
-                spawned.store(true, Ordering::SeqCst);
-            })
-        };
-        assert_eq!(second, Err((WaitFault::Outstanding, Duration::ZERO)));
-        assert!(
-            !spawned.load(Ordering::SeqCst),
-            "the second call ran work it should not have started"
-        );
-    }
-
-    // The flag is a measurement of the abandoned read, not a latch: it goes
-    // false when that read actually ends, so the endpoint becomes pollable again
-    // without anybody resetting anything.
-    #[test]
-    fn the_flag_clears_itself_when_the_abandoned_work_finally_ends() {
-        let flag = Arc::new(AtomicBool::new(false));
-        let outcome = bounded(Duration::from_millis(20), &flag, || {
-            std::thread::sleep(Duration::from_millis(150));
-        });
-        assert!(matches!(outcome, Err((WaitFault::Ceiling, _))));
-        assert!(settles_false(&flag), "flag never cleared after the work ended");
-    }
-
-    // A panicking worker must not wedge the endpoint for the process's lifetime
-    // with nothing actually blocked on it -- that is what ClearOnDrop is for.
-    #[test]
-    fn a_worker_that_panics_reports_a_fault_and_frees_the_endpoint() {
-        let flag = Arc::new(AtomicBool::new(false));
-        // The panic is deliberate; keep its backtrace out of the test output.
-        let hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
-        let outcome = bounded(Duration::from_secs(5), &flag, || -> u8 {
-            panic!("the worker died");
-        });
-        std::panic::set_hook(hook);
-
-        assert!(matches!(outcome, Err((WaitFault::Vanished, _))));
-        assert!(settles_false(&flag), "a panic left the endpoint flagged");
-    }
-
     // The restore at the end of a chime is four round trips against hardware,
     // and before PLAN-897.02 the caller waited for all of them with no bound.
     // A speaker that wedges mid-restore is left at the chime's level, so the
@@ -1428,68 +957,6 @@ mod tests {
         });
         assert_eq!(restored.outcome, RestoreOutcome::Confirmed);
         assert_eq!(restored.idle_reason.as_deref(), Some("FINISHED"));
-    }
-
-    // The restore ceiling is its own number and has to sit in its own window:
-    // above the connect it contains, and under the settle it follows, or a
-    // restore could outlast the sound it is putting the volume back after.
-    #[test]
-    fn the_restore_ceiling_sits_above_the_connect_and_under_the_settle() {
-        assert!(DEFAULT_RESTORE_CEILING > DEFAULT_CONNECT_TIMEOUT);
-        assert!(DEFAULT_RESTORE_CEILING <= DEFAULT_CHIME_SETTLE);
-        // It bounds four round trips where the poll bounds one, so it is the
-        // larger of the two on purpose. PLAN-897.02.
-        assert!(DEFAULT_RESTORE_CEILING > DEFAULT_STATUS_CEILING);
-    }
-
-    // A ceiling nobody declared is the OS's, which is what this whole file is
-    // about. Assert the declared one is between the connect timeout it contains
-    // and the two-minute inheritance it replaces.
-    #[test]
-    fn the_declared_ceiling_sits_between_the_probe_and_the_os() {
-        assert!(DEFAULT_STATUS_CEILING > DEFAULT_CONNECT_TIMEOUT);
-        assert!(DEFAULT_STATUS_CEILING < Duration::from_secs(120));
-    }
-
-    // Stalled is not Unreachable, and the message has to say which -- a poll that
-    // reads "unreachable" on a device answering its port sends the next person to
-    // the wrong half of the network.
-    #[test]
-    fn a_stall_says_it_is_a_stall_and_names_how_long_it_waited() {
-        let stalled = CastError::Stalled {
-            host: "44.44.44.155".to_string(),
-            port: 8009,
-            waited: Duration::from_secs(10),
-        };
-        let text = stalled.to_string();
-        assert!(text.contains("stalled"), "{text}");
-        assert!(text.contains("10.0s"), "{text}");
-        assert!(!text.contains("unreachable"), "{text}");
-
-        // Zero waited is the second call, and it must not read as "gave up in 0s".
-        let already = CastError::Stalled {
-            host: "44.44.44.155".to_string(),
-            port: 8009,
-            waited: Duration::ZERO,
-        };
-        assert!(already.to_string().contains("still blocked"), "{already}");
-    }
-
-    /// Wait up to two seconds for a flag the worker clears on its own.
-    ///
-    /// Not a sleep of a fixed length: the worker clears the flag from another
-    /// thread, so the only honest assertion is "it becomes false", and a poll
-    /// with a deadline says that without making the test slow on a fast machine
-    /// or flaky on a loaded one.
-    fn settles_false(flag: &Arc<AtomicBool>) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while Instant::now() < deadline {
-            if !flag.load(Ordering::SeqCst) {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        false
     }
 
     // --- how long the chime holds the level ------------------------------
