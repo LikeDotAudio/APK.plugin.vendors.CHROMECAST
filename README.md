@@ -4,15 +4,77 @@ Chromecast browse and control, one container.
 
 | | |
 |---|---|
-| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it runs a binary from the shared plugin image built by `APK:discovery` |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.CHROMECAST.git) — crate `SRC/Discovery:ChromeCast`, bin `apk-chromecast` (`SRC/Chromecast` is the research crate beside it); built by the shared plugin image |
+| **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs one binary from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
+| **Container** | `Plugin-CHROMECAST`, compose project `apk-audio`, `network_mode: host` (mDNS needs the LAN) |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.CHROMECAST.git): crate `apkaudio-chromecast` in `SRC/Discovery:ChromeCast`, bin `apk-chromecast` — the one that ships. `SRC/Chromecast` is the research crate beside it (below) |
 | **Profile** | `vendors` |
-| **Talks to** | the broker only |
+| **Talks to** | the broker; mDNS on the LAN (browse only); each Cast device's Cast V2 port (TLS, advertised port, default **8009**) when a console sends a command |
+| **Module token** | `chromecast` — the `[chromecast]` section of `config.ini` |
 
-Two threads in `workers/discovery.rs`; one process for the same reason as AppleTV. Moved into its own container by PLAN-3316.01.
+## What runs
 
+`src/bin/apk-chromecast.rs` is one line: `apk_plugin_runner::main!(token = "chromecast", …, run = [run_browse_agent, run_control_agent])`.
+The runner (`DISCOVERY.Engine/SRC/RUNNER`) owns the broker connection, the
+retained config, the last will, the telemetry tick, the self test and the
+watchdog; it runs each agent on its own thread and exits the process non-zero if
+either returns or panics, so Docker restarts it. One process for the same
+reason as AppleTV: two copies would be two publishers on one tree (PLAN-3316.01).
 
-## Nothing this agent publishes is kept
+| Agent | File | Does |
+|---|---|---|
+| `run_browse_agent` | `src/lib.rs` | browses `_googlecast._tcp`, decodes the TXT record into named columns, files each device under a category |
+| `run_control_agent` | `src/control.rs` + `src/cast_v2.rs` | holds one Cast V2 session per device (opened on the first command), heartbeats every 5 s, and turns console `Control/<Verb>` writes into Cast messages |
+
+`src/cast_v2.rs` is a hand-rolled Cast V2 client: `CastMessage` declared by hand
+for `prost` (no `protoc`), `rustls` with `ring`, the connection / heartbeat /
+receiver / media namespaces. Cast devices present self-signed certificates, so
+the TLS layer does not verify them (`DeviceCertUnverifiable`).
+
+## What it publishes
+
+| Topic | Kept? | Written by |
+|---|---|---|
+| `APK.audio/System/Protocols/chromecast/Device/{category}/{name}/{field}` — `friendly_name`, `model`, `device_type`, `capabilities`, `addresses`, `mac`, `vendor`, `port`, `hostname`, `cast_id`, `protocol_version`, `status_text`, `status`, `last_online`, `online_since` | **no** — QoS 0, retain clear, restated every 30 s | browse agent (`say`) |
+| `APK.audio/Discovery/chromecast/{deviceId}` presence document, and `presence_topic` + identity leaves beside the device | retained | `apk_plugin_runner::presence` |
+| `APK.audio/System/Protocols/chromecast/config`, `/status`, `/host`, `incoming/api`, `incoming/state`, `incoming/telemetry`, `outgoing/selftest` | as the runner sets them | `apk-plugin-runner` |
+
+* `{category}` is one of `Speaker`, `Video_Cast`, `Smart_Display`,
+  `Speaker_Group`, `Cast_Device` (`categorise`, from the `md` model string then
+  the capability bits). Recategorising MOVES a device: its old category leaves
+  the restate register (`drop_other_categories`).
+* `{name}` is the sanitised friendly name (`fn` TXT key).
+* `capabilities` decodes the low six bits of `ca` and always carries `raw:<n>`.
+* The presence identity is the Cast `id` (the device's UUID) as serial — never
+  the friendly name, the category or the IP.
+
+The control agent publishes nothing; it only logs.
+
+## What it listens to
+
+The control agent subscribes to `APK.audio/System/Protocols/chromecast/Device/#`
+(derived from `topics::protocols`, the same root the browser writes):
+
+* `{category}/{name}/addresses` and `/port` — the address book. Both are unkept,
+  so a freshly started control agent learns an endpoint at the next 30 s restate.
+* `{category}/{name}/Control/<Verb>` — a number, `true`/`on`, text, or the
+  console's `{"value": …}` envelope.
+
+| Verb | Cast message |
+|---|---|
+| `Volume` (0–100) | receiver `SET_VOLUME` level (÷100) |
+| `Mute` | receiver `SET_VOLUME` muted |
+| `Play` / `Pause` / `Stop` / `Next` / `Previous` | media `PLAY` / `PAUSE` / `STOP` / `QUEUE_NEXT` / `QUEUE_PREV` to the running app |
+| `AppId` (text) | remembered for the next `Launch`; default `CC1AD845` (Default Media Receiver) |
+| `MediaUrl` (text) | remembered for the next `Load` or `Chime` |
+| `Launch` / `Quit` | receiver `LAUNCH` the remembered app / `STOP` it |
+| `Load` | media `LOAD` of `MediaUrl` (content type guessed from the URL) |
+| `Chime` | raises the volume to the chime level, `LOAD`s `MediaUrl`, waits up to 20 s, then puts the volume back to where it was found — the session is taken out of the shared map while it rings so other devices keep their heartbeat |
+
+`Volume` and `Mute` are levels and are obeyed however they arrive; every other
+verb is a press and is obeyed only when live (not retained) and truthy, so a
+retained `Play` cannot replay at every reconnect.
+
+## Nothing the browse agent publishes is kept
 
 Every discovery topic goes out at **QoS 0 with the retain flag clear** — the one
 combination MQTT offers that the broker neither stores on the topic, nor queues
@@ -20,20 +82,20 @@ for an absent subscriber, nor writes to its persistence file. A discovery
 announcement describes what is on the network *now*; retained, it goes on
 describing a speaker that has been switched off, and the agent that would correct it need not be running.
 
-**Stopping is the retraction.** The empty-retained-payload deletes this agent
-used to publish are gone — there is nothing left to delete.
+**Stopping is the retraction.** There is no empty-retained-payload delete in
+the crate — there is nothing left to delete.
 
 ### The restate timer is load-bearing
 
 mDNS resolution is an *event*, not a schedule. Publishing only on that event would put the picture on the bus once
 and leave it invisible to every subscriber that connected afterwards. So the
-full set is restated every **30s** from values already in hand, and the dedupe
-that used to skip unchanged attributes is gone: skipping a write is free only
+full set is restated every **30 s** (`RESTATE`) from values already in hand,
+and every field is written on every resolution: skipping a write is free only
 while the broker is holding the last copy of it.
 
 | | |
 |---|---|
-| A fresh subscriber | has the full picture within 30s |
+| A fresh subscriber | has the full picture within 30 s |
 | A device that leaves | stops being restated; nothing to clear |
 | While the agent is down | the tree is **empty** |
 
@@ -41,10 +103,89 @@ Presence (`Discovery/chromecast/{id}`) and the `config.ini` publication stay
 retained: both belong to `apk-plugin-runner`, are shared with every plugin, and
 presence is what says a device has *gone* rather than merely gone quiet.
 
-`nothing_this_agent_publishes_is_kept` enforces this at the source — one publish
-call in the crate, and it is `say`.
+The test `nothing_this_agent_publishes_is_kept` (`src/lib.rs`) enforces this at
+the source — one publish call in `lib.rs`, and it is `say`.
 
-This covers the **discovery** crate (`SRC/Discovery:ChromeCast`, bin `apk-chromecast`). The **control** agent beside it (`SRC/Chromecast`, bin `cast-agent`) is untouched: its playback state, its command topics and its `_agent/online` last will are a control surface rather than a discovery announcement.
+## The research crate — `SRC/Chromecast` (`apkaudio-google-cast`)
+
+A second, standalone Cast implementation built on the `rust_cast` library, its
+own Cargo workspace with its own `Cargo.lock`. Bins:
+
+* `cast-menu` — an interactive terminal menu (discover, pick, status, volume,
+  mute, play/pause/stop); `--from-mqtt` reads the device list from the
+  discovery tree above.
+* `cast-agent` — an MQTT agent publishing retained state under
+  `APK.audio/System/Vendors/Google/Chromecast/<Device>/…`, commands on
+  `…/cmd/<verb>`, last will `…/_agent/online`.
+
+**Nothing builds it into an image or starts it.** `apkaudio-chromecast` owns
+Cast control (PLAN-661.01, PLAN-1043.01 ported `Load` and `Chime` across); the
+`System/Vendors/…` tree has no reader but `cast-agent` itself.
+
+## Configuration — `SRC/Discovery:ChromeCast/config.ini`
+
+Compiled into the binary (`include_str!`); `APK_PLUGIN_CONFIG=<file>` overrides
+it at run time. Published retained at `APK.audio/System/Protocols/chromecast/config`.
+
+| Key | Value | Read by |
+|---|---|---|
+| `enabled` | `true` | the runner's config publication |
+| `service_type`, `domain` | `_googlecast._tcp`, `local.` | published only; the browse type is the constant `CAST_SERVICE` in `lib.rs` |
+| `presence_protocols` | `chromecast` | `apk_plugin_runner::presence` |
+| `presence_inactive_after_s` | `0` — departures only (mDNS goodbye or lapsed TTL) | `apk_plugin_runner::presence` |
+
+Environment (from `plugin-base.yml`): `MQTT_HOST` (`APK_BAREMETAL_MQTT_HOST`,
+default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
+`APK_MQTT_PASSWORD`, `APK_NODE`, `APK_IMAGE_REV`.
+
+## Console
+
+`SRC/Discovery:ChromeCast/gui/manifest.json` declares the `chromecast` family
+(tab `7_Google_Cast`, tree `7_Device_Consoles`); the panel template is
+`gui/chromecast/chromecast.json`.
+
+## Build, run, test
+
+```sh
+# the shipping crate (from the workspace root)
+cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-chromecast
+
+# the research crate (its own workspace)
+cd PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/SRC/Chromecast && cargo test
+
+# the container, on its own
+COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/Docker/docker-compose.yml' up -d --build
+```
+
+The self test (`src/self_test.rs`, module `chromecast`) checks, without a socket,
+that the self-test topics build, `config.ini` still names the module and a Cast
+message encodes with its length prefix. Last checked 2026-10-30:
+`apkaudio-chromecast` 22 tests passed; `apkaudio-google-cast` 46 + 3 + 1 passed.
+
+## Philosophy
+
+What this code actually does, and where it does it.
+
+* **Decode what is documented, publish the rest raw.** The `ca` bitmask decodes
+  only its stable low bits and always carries `raw:<n>`; an unrecognised model
+  lands in `Cast Device` rather than a guessed bucket — `decode_capabilities`,
+  `categorise`, `src/lib.rs`.
+* **Identity is the device's own id.** Presence is keyed on the Cast UUID, not
+  the friendly name, the category or the IP — `src/lib.rs` (`sighting.serial(&cast_id)`).
+  The topic *tree* is still keyed on category and friendly name, which a person
+  can rename.
+* **One discovery, two readers.** The control agent builds its address book
+  from the browse agent's `addresses`/`port`, not a second scan — `src/control.rs`.
+* **The topic root is derived, never typed.** Browser and controller both use
+  `device_root()` from `topics::protocols` — `src/lib.rs`, `src/control.rs`.
+* **A press is an event, a level is state.** Retained or falsy presses are
+  ignored — `handle_control`, `src/control.rs`, with a test.
+* **Discovery is not kept; stopping is the retraction.** QoS 0, no retain, a
+  30 s restate, one `say` — `src/lib.rs`, enforced by a test.
+* **Own the protocol you ship.** The shipping crate speaks Cast V2 by hand with
+  no `protoc` and no `rust_cast`; the library-based crate stays research —
+  `src/cast_v2.rs`, `Cargo.toml`.
+* **One plugin, one process, one restart domain** — `src/bin/apk-chromecast.rs`.
 
 ---
 
