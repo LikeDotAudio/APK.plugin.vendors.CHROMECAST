@@ -40,4 +40,4 @@ rumqttc = "0.24"
 # From APK.plugin.SDK by tag, so this crate builds from the plugin's own
 # repository; in the monorepo a generated, locally excluded .cargo/config.toml
 # here (.apk.scripts/plugin_standalone.py --apply) patches it to the local contracts.
-apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.3" }
