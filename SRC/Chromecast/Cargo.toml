@@ -37,4 +37,7 @@ mdns-sd = "0.20"
 rumqttc = "0.24"
 
 # sanitize_segment: the one topic-level sanitiser for the whole namespace.
-apkaudio-contracts = { path = "../../../../NODE.BareMetal/SRC/contracts/rust" }
+# From APK.plugin.SDK by tag, so this crate builds from the plugin's own
+# repository; in the monorepo PODS/POD.THICK/PLUGINS/.cargo/config.toml patches
+# it back to the local contracts.
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
