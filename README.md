@@ -78,6 +78,15 @@ The control agent subscribes to `APK.audio/System/Protocols/chromecast/Device/#`
 verb is a press and is obeyed only when live (not retained) and truthy, so a
 retained `Play` cannot replay at every reconnect.
 
+It also subscribes to `APK.audio/System/Protocols/chromecast/Group/#` (`group_root()`,
+the same contract call) for ganged controls. `Group/All/Control/Volume` and
+`Group/All/Control/Mute` are applied, as the per-device verbs above, to every
+device this process has an address for, less `Speaker_Group/*` (a Cast group's
+volume scales its members, who are already in the list). A ganged level is
+obeyed only live: a retained one would reset every speaker at each reconnect.
+Any other group or verb is logged and dropped. Every Cast console's
+"All Cast devices" block (fader and `MUTE ALL`) publishes there.
+
 ## Nothing the browse agent publishes is kept
 
 Every discovery topic goes out at **QoS 0 with the retain flag clear** — the one

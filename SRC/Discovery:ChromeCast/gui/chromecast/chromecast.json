@@ -355,6 +355,120 @@
           }
         }
       },
+      "Group": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "All Cast devices",
+          "Fr": "Tous les appareils Cast",
+          "De": "Alle Cast-Geräte",
+          "Es": "Todos los dispositivos Cast",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "n"
+        },
+        "fields": {
+          "group_volume": {
+            "type": "_CustomFader",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "ALL",
+                  "Fr": "TOUS",
+                  "De": "ALLE",
+                  "Es": "TODOS"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "domain": {
+              "min": 0,
+              "max": 100
+            },
+            "value": {
+              "default_value": 30
+            },
+            "reff_point": 50,
+            "ticks": [
+              0,
+              10,
+              20,
+              30,
+              40,
+              50,
+              60,
+              70,
+              80,
+              90,
+              100
+            ],
+            "cosmetics": {
+              "colors": {
+                "primary": "#1a1a1a"
+              }
+            },
+            "layout": {
+              "height": 220,
+              "weight_y": 1,
+              "sticky": "n",
+              "pady": 0
+            },
+            "geometry": {
+              "width": 150
+            },
+            "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Volume"
+          },
+          "group_mute": {
+            "type": "_HighVisButton",
+            "geometry": {
+              "width": 100,
+              "height": 36,
+              "corner_radius": 6
+            },
+            "cosmetics": {
+              "shape": "rect"
+            },
+            "style": {
+              "active": {
+                "text_color": "#FF3131",
+                "rim_color": "#FF9900",
+                "inner_bg_color": "#222222",
+                "glow_intensity": 8
+              },
+              "inactive": {
+                "text_color": "#999999",
+                "rim_color": "#555555",
+                "inner_bg_color": "#2a2a2a",
+                "glow_intensity": 0
+              }
+            },
+            "interaction": {
+              "options": {
+                "ON": {
+                  "label": {
+                    "active": {
+                      "text": "MUTE ALL"
+                    }
+                  },
+                  "selected": false
+                },
+                "OFF": {
+                  "label": {
+                    "inactive": {
+                      "text": "MUTE ALL"
+                    }
+                  },
+                  "selected": true
+                }
+              }
+            },
+            "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Mute"
+          }
+        }
+      },
       "Transport": {
         "type": "OcaBlock",
         "description": {

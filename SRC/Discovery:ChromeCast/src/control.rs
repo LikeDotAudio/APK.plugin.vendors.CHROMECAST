@@ -114,6 +114,15 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
         eprintln!("❌ [CAST-CTL] could not subscribe: {e}");
         return;
     }
+    // The ganged controls: `Group/<group>/Control/<Verb>` fans one gesture
+    // out to every member. LOOSE-device-panel-gaps — the retired SPOG softapp
+    // and now each Cast console's "All Cast devices" block publish here, and
+    // until this subscription nothing answered.
+    let group_root = crate::group_root();
+    let group_prefix = format!("{group_root}/");
+    if let Err(e) = client.subscribe(format!("{group_root}/#"), rumqttc::QoS::AtLeastOnce) {
+        eprintln!("❌ [CAST-CTL] could not subscribe to the group controls: {e}");
+    }
 
     let book = Arc::new(Mutex::new(Book::default()));
     let sessions: Sessions = Arc::new(Mutex::new(HashMap::new()));
@@ -158,6 +167,31 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
         let topic = publish.topic.clone();
         let payload = String::from_utf8_lossy(&publish.payload).to_string();
 
+        if let Some(rest) = topic.strip_prefix(group_prefix.as_str()) {
+            let Some((group, verb)) = group_control(rest) else {
+                println!("⚠️  [CAST-CTL] unhandled group tail {rest:?}; nothing acted on it");
+                continue;
+            };
+            if !group_verb_obeyed(verb, publish.retain) {
+                if !publish.retain {
+                    println!("⚠️  [CAST-CTL] group {group}: no ganged Cast command for '{verb}'");
+                }
+                continue;
+            }
+            let value = Value::parse(&payload);
+            let booked: Vec<String> = {
+                let b = book.lock().unwrap_or_else(|e| e.into_inner());
+                b.endpoints.keys().cloned().collect()
+            };
+            let members = group_members(group, crate::resolved_devices().into_iter().chain(booked));
+            if members.is_empty() {
+                println!("⚠️  [CAST-CTL] group {group} {verb}: no member device known yet — dropped");
+            }
+            for device in &members {
+                handle_control(device, verb, &value, publish.retain, &book, &sessions);
+            }
+            continue;
+        }
         let Some(rest) = topic.strip_prefix(device_prefix.as_str()) else {
             continue;
         };
@@ -244,6 +278,45 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
             }
         }
     }
+}
+
+/// `<group>/Control/<Verb>` → `(group, verb)`; anything else is not a group
+/// control.
+fn group_control(rest: &str) -> Option<(&str, &str)> {
+    let mut parts = rest.split('/');
+    let (group, leaf, verb) = (parts.next()?, parts.next()?, parts.next()?);
+    (parts.next().is_none()
+        && leaf == apkaudio_contracts::topics::DEVICE_CONTROL_LEAF
+        && !group.is_empty()
+        && !verb.is_empty())
+    .then_some((group, verb))
+}
+
+/// A ganged gesture is obeyed only when it is LIVE, and only for the two
+/// level verbs.
+///
+/// Per device a retained Volume is that device's own state and is replayed on
+/// purpose. A retained `All` volume is not anybody's state: replayed at every
+/// reconnect it would reset every speaker in the building to the last ganged
+/// level, whatever each was set to since. And transport across a whole fleet
+/// (PLAY on every television at once) is not something the console offers.
+fn group_verb_obeyed(verb: &str, retained: bool) -> bool {
+    !retained && matches!(verb, "Volume" | "Mute")
+}
+
+/// Who a group addresses. `All` is every device this process knows an
+/// address for, less the Cast speaker GROUPS themselves: a Cast group's
+/// volume scales its members, which are already in the list, so setting both
+/// would apply the gesture twice. Any other group name has no members yet.
+fn group_members(group: &str, known: impl Iterator<Item = String>) -> Vec<String> {
+    if group != "All" {
+        return Vec::new();
+    }
+    let mut members: Vec<String> =
+        known.filter(|device| !device.starts_with("Speaker_Group/")).collect();
+    members.sort();
+    members.dedup();
+    members
 }
 
 /// One console publish, decoded.
@@ -507,6 +580,36 @@ mod tests {
         // every time this agent reconnected.
         assert!(press("Load"));
         assert!(press("Chime"));
+    }
+
+    #[test]
+    fn the_group_root_is_a_sibling_of_the_device_root() {
+        // The spelling the retired SPOG softapp published and the console's
+        // "All Cast devices" block publishes now.
+        assert_eq!(crate::group_root(), "APK.audio/System/Protocols/chromecast/Group");
+        assert_eq!(group_control("All/Control/Volume"), Some(("All", "Volume")));
+        assert_eq!(group_control("All/Control/Mute"), Some(("All", "Mute")));
+        assert_eq!(group_control("All/Volume"), None);
+        assert_eq!(group_control("All/Control/Volume/extra"), None);
+    }
+
+    #[test]
+    fn a_group_level_is_obeyed_live_and_never_replayed() {
+        assert!(group_verb_obeyed("Volume", false));
+        assert!(group_verb_obeyed("Mute", false));
+        assert!(!group_verb_obeyed("Volume", true), "a retained ganged level would reset every speaker");
+        assert!(!group_verb_obeyed("Play", false), "no fleet-wide transport");
+    }
+
+    #[test]
+    fn all_is_every_known_device_but_the_cast_groups_once_each() {
+        let known = [
+            "Speaker/Garage", "Video_Cast/Lounge", "Speaker_Group/Upstairs", "Speaker/Garage",
+        ]
+        .into_iter()
+        .map(String::from);
+        assert_eq!(group_members("All", known), vec!["Speaker/Garage", "Video_Cast/Lounge"]);
+        assert!(group_members("Kitchen", std::iter::once("Speaker/Garage".to_string())).is_empty());
     }
 
     #[test]

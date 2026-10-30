@@ -114,6 +114,15 @@ fn device_root() -> String {
         .expect("`chromecast` and `Device` are plain segments the contract cannot refuse")
 }
 
+/// `…/Protocols/chromecast/Group` — where a ganged control addresses many
+/// devices at once (`Group/All/Control/<Verb>`, LOOSE-device-panel-gaps).
+/// Built by the same contract call as [`device_root`], so the two roots are
+/// siblings by construction.
+fn group_root() -> String {
+    topics::protocols(PROTO, &["Group"])
+        .expect("`chromecast` and `Group` are plain segments the contract cannot refuse")
+}
+
 /// How often the whole known picture is restated.
 ///
 /// Nothing this agent publishes is kept, so this is not a refresh of a stored
@@ -290,6 +299,15 @@ pub(crate) fn remember_endpoint(category: &str, device: &str, address: &str, por
 pub(crate) fn forget_endpoint(device: &str) {
     let tail = format!("/{device}");
     endpoints().lock().unwrap_or_else(|e| e.into_inner()).retain(|key, _| !key.ends_with(&tail));
+}
+
+/// Every `<category>/<device>` the browse agent has resolved and not yet seen
+/// leave — the membership of the `All` group.
+pub(crate) fn resolved_devices() -> Vec<String> {
+    let mut keys: Vec<String> =
+        endpoints().lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+    keys.sort();
+    keys
 }
 
 /// The endpoint the browse agent last resolved for `<category>/<device>`.
