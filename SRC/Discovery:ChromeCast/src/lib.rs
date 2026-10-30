@@ -2,7 +2,8 @@
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apkaudio-chromecast` — Google Cast device **discovery**.
 //!
-//! Browses `_googlecast._tcp` and publishes one retained topic tree per device,
+//! Browses `_googlecast._tcp` and publishes one topic tree per device —
+//! unretained, restated every 30 s (`RESTATE`) —
 //! with the mDNS TXT record decoded into named properties rather than left as an
 //! opaque `k=v | k=v` blob.
 //!
@@ -35,8 +36,8 @@
 //!
 //! # THERE IS A SECOND CHROMECAST IMPLEMENTATION, AND THIS CRATE OWNS CONTROL
 //!
-//! `Vendors/Google/Chromecast` (crate `apkaudio-google-cast`) is the larger one
-//! — 2,055 lines with 16 tests against this crate's 1,174 — and it is research.
+//! `SRC/Chromecast` in this repository (crate `apkaudio-google-cast`) is the
+//! other one, built on `rust_cast`, and it is research.
 //! **This crate is the owner of Cast control, and the ruling is PLAN-661.01's.**
 //! It was taken on measurement, not preference:
 //!
@@ -46,7 +47,7 @@
 //! - This crate is a member of the plugin workspace
 //!   (`PODS/POD.THICK/DISCOVERY.Engine/SRC/Cargo.toml`); the other crate
 //!   (`SRC/Chromecast`, `apkaudio-google-cast`) is its own workspace island.
-//! - Thirteen `7_Device_Consoles/*/chromecast.json` publish onto
+//! - The device consoles publish onto
 //!   `…/Device/<category>/<device>/Control/<Verb>`, which [`control`] serves.
 //!   **Nothing in this repository publishes or subscribes to
 //!   `APK.audio/System/Vendors/Google/Chromecast/…` except that crate's own
@@ -113,8 +114,6 @@ fn device_root() -> String {
         .expect("`chromecast` and `Device` are plain segments the contract cannot refuse")
 }
 
-/// Retained attribute keys published per device. The Discovered-tab builder
-/// renders these as columns, so order here is the natural column order.
 /// How often the whole known picture is restated.
 ///
 /// Nothing this agent publishes is kept, so this is not a refresh of a stored
@@ -136,6 +135,9 @@ fn restate(mqtt_client: &rumqttc::Client, published: &std::collections::HashMap<
     }
 }
 
+/// Attribute keys published per device (unretained, restated every `RESTATE`).
+/// The Discovered-tab builder renders these as columns, so order here is the
+/// natural column order.
 pub(crate) const DEVICE_KEYS: [&str; 15] = [
     "friendly_name",
     "model",
@@ -227,8 +229,8 @@ fn categorise(model: &str, capabilities: u64) -> &'static str {
 /// Every category this agent can file a device under.
 ///
 /// Needed because a device's category is derived, not intrinsic: improve
-/// `categorise()` and a device MOVES. Its old retained topics must be cleared or
-/// it appears twice — which is exactly what happened when "Chromecast Audio" was
+/// `categorise()` and a device MOVES. Its old topics must leave the restate
+/// register or it appears twice — which is exactly what happened when "Chromecast Audio" was
 /// reclassified from Video Cast to Speaker.
 const ALL_CATEGORIES: [&str; 5] = [
     "Speaker",
@@ -358,7 +360,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut arrived = presence::Presence::new();
     // The same devices as one presence document each (PLAN-3318.01), on the
     // topic the NMOS bridge reads, through `apk_plugin_runner::presence`.
-    // Additive to the fifteen retained fields above, which the Discovered table
+    // Additive to the fifteen restated fields above, which the Discovered table
     // draws and `element.rs` deliberately will not register: `System/Protocols/…`
     // is an agent root there, whatever hangs below it.
     // The last sighting per mDNS instance, so a removal — which carries no TXT

@@ -5,7 +5,7 @@
 //! There are a lot of Cast boxes on this network — Chromecasts, Nest speakers,
 //! Nest Hubs, and the JBL/Sony/Lenovo hardware that also speaks Cast — and
 //! APK.audio could already see them and nothing more. The sibling crate
-//! `apkaudio-chromecast` (Vendors/Google/Discovery:ChromeCast) browses
+//! `apkaudio-chromecast` (`SRC/Discovery:ChromeCast` in this repository) browses
 //! `_googlecast._tcp` and publishes what each device *is*; this crate answers
 //! what each is *doing*: volume, mute, standby, app loaded, and what plays.
 //!
@@ -61,21 +61,20 @@
 //!
 //! # THIS CRATE DOES NOT OWN CAST CONTROL. `apkaudio-chromecast` DOES
 //!
-//! The other implementation is `Vendors/Google/Discovery:ChromeCast`, crate
+//! The other implementation is `SRC/Discovery:ChromeCast`, crate
 //! **`apkaudio-chromecast`** — named by crate as well as by directory so the
 //! next move of either is survivable by `grep`. **PLAN-661.01 ruled that it is
 //! the owner of control, and this crate is research.** The measurement, so the
 //! ruling can be re-checked rather than remembered:
 //!
-//! * `Core/orchestrator/src/workers/discovery.rs:12,17` spawns that crate's
-//!   browse and control agents on startup. **Nothing in this repository
-//!   launches `cast-agent`** — no compose file, no unit, no script, no Rust
-//!   caller. `Vendors/README.md` already said "no caller"; this says which
-//!   crate got the caller instead.
-//! * That crate is a workspace member (`APK:BareMetal/Cargo.toml:149`) and an
-//!   orchestrator dependency. This one is its own workspace island.
-//! * Thirteen device consoles under `7_Device_Consoles/*/chromecast.json`
-//!   publish onto `…/Protocols/chromecast/Device/<cat>/<dev>/Control/<Verb>`.
+//! * That crate's `src/bin/apk-chromecast.rs` runs its browse and control
+//!   agents under `apk-plugin-runner` as the container `Plugin-CHROMECAST`
+//!   (PLAN-3316.01). **Nothing launches `cast-agent`** — no compose file, no
+//!   unit, no script, no Rust caller.
+//! * That crate is a member of the plugin workspace
+//!   (`PODS/POD.THICK/DISCOVERY.Engine/SRC/Cargo.toml`, as
+//!   `members/PLUGIN.CHROMECAST`). This one is its own workspace island.
+//! * The device consoles publish onto `…/Protocols/chromecast/Device/<cat>/<dev>/Control/<Verb>`.
 //!   **Zero publish onto this crate's `…/Vendors/Google/Chromecast/…`, and
 //!   nothing subscribes to it either**, so this tree has no reader but the
 //!   binary that writes it.
@@ -101,7 +100,7 @@
 //!
 //! # WHY IT IS UNFILED ON THE PIPELINE, AND WHERE THAT IS WRITTEN DOWN
 //!
-//! This crate has no row in `APK:OS/system/pipeline.json`'s `apps` map, and that
+//! This crate has no row in the OS `system/pipeline.json`'s `apps` map, and that
 //! is a decision rather than an oversight — taken twice, and lost once. The map
 //! has two roles, `execution` (runs work) and `document` (what a run produced),
 //! and this crate is neither: nothing launches `cast-agent` and nothing
@@ -117,7 +116,7 @@
 //!
 //! And still: do not give this crate a caller, do not resolve the split by
 //! moving a folder, and do not add a verb here that a console needs. And whenever you write the sibling down, name it by CRATE as well as
-//! by directory — `apkaudio-chromecast`, at `Vendors/Google/Discovery:ChromeCast`
+//! by directory — `apkaudio-chromecast`, at `SRC/Discovery:ChromeCast`
 //! — so the next move of either survives a grep. PLAN-863.01.
 
 pub mod discovery;

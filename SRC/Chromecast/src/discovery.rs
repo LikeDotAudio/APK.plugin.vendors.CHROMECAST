@@ -10,8 +10,9 @@
 //!   contained; works with no broker running, which is what you want the first
 //!   time you plug something in.
 //! * [`from_mqtt_retained`] — read the retained tree that the crate
-//!   `apkaudio-chromecast` (Vendors/Google/Discovery:ChromeCast) already
-//!   publishes. That agent is long-lived, so it has seen devices that a short
+//!   `apkaudio-chromecast` (`SRC/Discovery:ChromeCast`) already
+//!   publishes. NOT RETAINED any more: that agent restates every topic every
+//!   30 s, so a `window` shorter than that can come back empty. That agent is long-lived, so it has seen devices that a short
 //!   mDNS window would miss, and it has already decoded the TXT record and
 //!   resolved the vendor OUI. Reusing its output is the point: the discovery
 //!   half of this protocol is written, and writing it twice would give the two

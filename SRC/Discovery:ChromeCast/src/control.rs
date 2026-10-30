@@ -12,7 +12,8 @@
 //!
 //! # This module owns Cast control, and `apkaudio-google-cast` does not
 //!
-//! `Vendors/Google/Chromecast` speaks Cast over the `rust_cast` library on a
+//! `SRC/Chromecast` (crate `apkaudio-google-cast`) speaks Cast over the
+//! `rust_cast` library on a
 //! second topic tree, `APK.audio/System/Vendors/Google/Chromecast/<Device>/cmd/
 //! <verb>`. It is research: no launcher in the repository starts its
 //! `cast-agent`, and nothing but that binary reads or writes that tree. The
