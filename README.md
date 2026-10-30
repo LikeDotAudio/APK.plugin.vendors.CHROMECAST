@@ -11,6 +11,8 @@ Chromecast browse and control, one container.
 | **Talks to** | the broker; mDNS on the LAN (browse only); each Cast device's Cast V2 port (TLS, advertised port, default **8009**) when a console sends a command |
 | **Module token** | `chromecast` — the `[chromecast]` section of `config.ini` |
 
+**Wiki:** [Documentation/README.md](Documentation/README.md) — principles (with the code that keeps each), architecture, delivery.
+
 ## What runs
 
 `src/bin/apk-chromecast.rs` is one line: `apk_plugin_runner::main!(token = "chromecast", …, run = [run_browse_agent, run_control_agent])`.
