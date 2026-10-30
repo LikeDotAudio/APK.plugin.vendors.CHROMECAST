@@ -15,7 +15,7 @@
 # (DISCOVERY.Engine/SRC/Cargo.toml `members`, "members/PLUGIN.CHROMECAST") and this crate
 # declares `[workspace]` below, so it resolves alone. Same shape as
 # apkaudio-komand and apkaudio-ndi, and it is what keeps a research crate's
-# dependency churn out of the comprotocols lane's lockfile.
+# dependency churn out of the engine workspace's lockfile.
 [package]
 name = "apkaudio-google-cast"
 version = "0.1.0"
