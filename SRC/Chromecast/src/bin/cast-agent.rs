@@ -10,8 +10,10 @@
 //!   cast-agent [--mqtt-host H] [--mqtt-port N] [--interval S]
 //!              [--rediscover S] [--source mdns|mqtt] [--chime-url URL]
 //!
-//! `--source mqtt` takes the device list from the retained tree that
-//! `apkaudio-chromecast` already publishes instead of browsing mDNS here. Use
+//! `--source mqtt` takes the device list from the tree that
+//! `apkaudio-chromecast` already publishes (restated every 30 s, not retained,
+//! so each rediscovery listens one whole restate period) instead of browsing
+//! mDNS here. Use
 //! it when that agent is running: it is the same discovery, done once.
 //!
 //! # The chime URL is configuration, not a command
@@ -246,7 +248,7 @@ fn spawn_discovery_loop(
             let window = Duration::from_secs(3);
             let found = match source {
                 Source::Mdns => discovery::browse_mdns(window),
-                Source::Mqtt => discovery::from_mqtt_retained(&mqtt_host, mqtt_port, window),
+                Source::Mqtt => discovery::from_mqtt(&mqtt_host, mqtt_port, window),
             };
 
             match found {

@@ -9,10 +9,11 @@
 //! * [`browse_mdns`] — browse `_googlecast._tcp.local.` directly. Self
 //!   contained; works with no broker running, which is what you want the first
 //!   time you plug something in.
-//! * [`from_mqtt_retained`] — read the retained tree that the crate
+//! * [`from_mqtt`] — read the tree that the crate
 //!   `apkaudio-chromecast` (`SRC/Discovery:ChromeCast`) already
-//!   publishes. NOT RETAINED any more: that agent restates every topic every
-//!   30 s, so a `window` shorter than that can come back empty. That agent is long-lived, so it has seen devices that a short
+//!   publishes. Nothing there is retained: that agent restates every topic
+//!   every [`DISCOVERY_RESTATE`], so this call always listens for one whole
+//!   restate period, whatever `window` it is given. That agent is long-lived, so it has seen devices that a short
 //!   mDNS window would miss, and it has already decoded the TXT record and
 //!   resolved the vendor OUI. Reusing its output is the point: the discovery
 //!   half of this protocol is written, and writing it twice would give the two
@@ -57,8 +58,25 @@ pub const CAST_SERVICE: &str = "_googlecast._tcp.local.";
 /// Default Cast V2 control port.
 pub const CAST_PORT: u16 = 8009;
 
-/// The retained tree published by the sibling discovery agent.
+/// The (unretained, restated) tree published by the sibling discovery agent.
 pub const DISCOVERY_TOPIC_ROOT: &str = "APK.audio/System/Protocols/chromecast/Device";
+
+/// How often the sibling discovery agent restates its whole tree — its
+/// `RESTATE` in `SRC/Discovery:ChromeCast/src/lib.rs`. Nothing it publishes is
+/// retained, so one full period is the shortest listen that can see every
+/// device it knows.
+pub const DISCOVERY_RESTATE: Duration = Duration::from_secs(30);
+
+/// Slack on top of [`DISCOVERY_RESTATE`]: connect time, plus the restate
+/// burst itself, which is not instantaneous.
+const RESTATE_SLACK: Duration = Duration::from_secs(5);
+
+/// The listen [`from_mqtt`] actually uses for a requested `window`: never
+/// shorter than one restate period plus slack, because a shorter one can end
+/// before the agent has said anything and come back empty.
+pub fn mqtt_listen_window(window: Duration) -> Duration {
+    window.max(DISCOVERY_RESTATE + RESTATE_SLACK)
+}
 
 /// Pick the address to dial from everything a device advertises.
 ///
@@ -148,13 +166,14 @@ pub fn browse_mdns(window: Duration) -> Result<Vec<CastEndpoint>, String> {
     Ok(found.into_values().collect())
 }
 
-/// Read the devices the sibling discovery agent has already published.
+/// Read the devices the sibling discovery agent publishes.
 ///
-/// Subscribes to its retained tree, waits `window` for the broker to replay it,
-/// and reassembles one endpoint per device. Returns an empty list — not an
-/// error — when the tree is empty, because "the discovery agent is not running"
-/// is a legitimate state, not a failure of this call.
-pub fn from_mqtt_retained(
+/// Subscribes to its tree and listens for [`mqtt_listen_window`]`(window)` —
+/// at least one full restate period, since there is no retained replay to
+/// read — then reassembles one endpoint per device. Returns an empty list —
+/// not an error — when nothing was heard, because "the discovery agent is not
+/// running" is a legitimate state, not a failure of this call.
+pub fn from_mqtt(
     mqtt_host: &str,
     mqtt_port: u16,
     window: Duration,
@@ -177,12 +196,16 @@ pub fn from_mqtt_retained(
 
     // device topic prefix -> { key: value }
     let mut devices: BTreeMap<String, HashMap<String, String>> = BTreeMap::new();
-    let deadline = Instant::now() + window;
+    let deadline = Instant::now() + mqtt_listen_window(window);
 
-    for notification in connection.iter() {
-        if Instant::now() >= deadline {
-            break;
-        }
+    // recv_timeout, not iter(): on a quiet bus iter() blocks until the next
+    // packet (a keep-alive ping 30 s out), so the deadline was only checked
+    // when something happened to arrive.
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        let notification = match connection.recv_timeout(remaining) {
+            Ok(n) => n,
+            Err(_) => break, // timed out, or the event loop is gone
+        };
         match notification {
             Ok(Event::Incoming(Packet::Publish(p))) => {
                 // .../Device/<Category>/<Name>/<key>
@@ -194,8 +217,8 @@ pub fn from_mqtt_retained(
                     continue;
                 }
                 let payload = String::from_utf8_lossy(&p.payload).to_string();
-                // An empty retained payload is how that agent deletes; treat it
-                // as a delete here too, or a device that left stays in the menu.
+                // That agent deletes by falling silent, but an empty payload
+                // (an old retained delete still on a broker) is still a delete.
                 if payload.is_empty() {
                     devices.remove(&format!("{}/{}", parts[0], parts[1]));
                     continue;
@@ -252,6 +275,15 @@ fn parse_raw_capabilities(decoded: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nothing on the discovery tree is retained, so a 3 s window would end
+    /// before the agent's next restate and read an empty network.
+    #[test]
+    fn mqtt_listen_covers_a_whole_restate_period() {
+        assert!(mqtt_listen_window(Duration::from_secs(3)) > DISCOVERY_RESTATE);
+        assert!(mqtt_listen_window(Duration::ZERO) > DISCOVERY_RESTATE);
+        assert_eq!(mqtt_listen_window(Duration::from_secs(90)), Duration::from_secs(90));
+    }
 
     #[test]
     fn ipv4_wins_over_any_ipv6() {

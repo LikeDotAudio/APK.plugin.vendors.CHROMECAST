@@ -31,7 +31,7 @@
 //!   a cycle, publishes retained state, and accepts commands on `cmd/` topics.
 //!
 //! Both get their devices from [`discovery`] — either browsing mDNS themselves
-//! or reading the retained tree the existing Rust discovery agent has already
+//! or reading the restated (unretained) tree the existing Rust discovery agent has already
 //! published. Neither ever asks anyone to type an IP address.
 //!
 //! # What Cast does not give you
@@ -124,7 +124,7 @@ pub mod mqtt;
 pub mod session;
 pub mod status;
 
-pub use discovery::{CastEndpoint, browse_mdns, from_mqtt_retained};
+pub use discovery::{CastEndpoint, browse_mdns, from_mqtt};
 pub use session::{
     BoundedStatus, CastError, Chime, ChimeVerdict, Loaded, RestoreOutcome, Session, StreamType,
     chime, read_status,

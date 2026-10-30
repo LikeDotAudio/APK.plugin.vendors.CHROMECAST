@@ -117,7 +117,8 @@ own Cargo workspace with its own `Cargo.lock`. Bins:
 
 * `cast-menu` — an interactive terminal menu (discover, pick, status, volume,
   mute, play/pause/stop); `--from-mqtt` reads the device list from the
-  discovery tree above.
+  discovery tree above, listening one whole restate period (~35 s) since that
+  tree is not retained.
 * `cast-agent` — an MQTT agent publishing retained state under
   `APK.audio/System/Vendors/Google/Chromecast/<Device>/…`, commands on
   `…/cmd/<verb>`, last will `…/_agent/online`.

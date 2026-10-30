@@ -4,8 +4,10 @@
 //!
 //! Discover, pick a device, see what it is doing, change it. No IP addresses to
 //! type, no config file, no broker required — though `--from-mqtt` will take the
-//! device list from the discovery agent's retained tree instead of browsing,
-//! which is faster and sees devices that are asleep right now.
+//! device list from the discovery agent's tree instead of browsing, which sees
+//! devices that are asleep right now. That tree is restated, not retained, so
+//! `--from-mqtt` listens for one whole restate period (about 35 s) whatever
+//! `--window` says.
 //!
 //! Usage:
 //!   cast-menu [--from-mqtt [host[:port]]] [--host <ip>] [--window <secs>]
@@ -290,8 +292,11 @@ fn discover(source: &Source) -> Result<Vec<CastEndpoint>, String> {
             discovery::browse_mdns(*window)
         }
         Source::Mqtt { host, port, window } => {
-            println!("🔍 reading discovered devices from {host}:{port}…");
-            discovery::from_mqtt_retained(host, *port, *window)
+            println!(
+                "🔍 reading discovered devices from {host}:{port} for {:?} (one restate period)…",
+                discovery::mqtt_listen_window(*window)
+            );
+            discovery::from_mqtt(host, *port, *window)
         }
     }
 }
