@@ -1,9 +1,7 @@
 [package]
 name = "apkaudio-chromecast"
 version = "0.1.0"
-edition.workspace = true
-workspace = "../../../../DISCOVERY.Engine/SRC"
-
+edition = "2024"
 # Discovery AND control. `cast_v2` speaks the Cast V2 protocol — TLS to :8009,
 # framed protobuf over virtual channels, heartbeat — and `control` bridges it to
 # the per-device console topics. The two halves are separate modules because
@@ -11,8 +9,8 @@ workspace = "../../../../DISCOVERY.Engine/SRC"
 # somebody's television.
 [dependencies]
 # The container entry point in src/bin/apk-chromecast.rs (PLAN-3316.01).
-apk-plugin-runner = { path = "../../../../DISCOVERY.Engine/SRC/RUNNER" }
-apkaudio-contracts = { path = "../../../../NODE.BareMetal/SRC/contracts/rust" }
+apk-plugin-runner = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
+apkaudio-contracts = { git = "https://github.com/LikeDotAudio/APK.plugin.SDK", tag = "sdk-v0.1" }
 mdns-sd = "0.20"
 rumqttc = "0.24"
 
@@ -27,4 +25,4 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 # Cast hardware is not all Google-built — JBL, Sony and Lenovo ship Cast
 # devices — so the OUI in the SLAAC address says who actually made the box.
-apkaudio-maclookup = { path = "../../../../LIBRARY/LIB.MAC_LOOKUP/SRC" }
+apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP", rev = "7ba39dd001fea80828ac310280fc3b4b5c180cb3" }
