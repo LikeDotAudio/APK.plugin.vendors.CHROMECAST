@@ -143,6 +143,10 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     // millisecond. See apkaudio_contracts::broker_backoff.
     let mut backoff = apkaudio_contracts::broker_backoff::Backoff::new();
     for event in connection.iter() {
+        // Ticks the runner's watchdog. The session pings every 30 s and a
+        // refused broker is retried within 60 s, so an idle console still comes
+        // round; a command handler that never returns is a stall.
+        apk_plugin_runner::tick();
         let Some(event) = apkaudio_contracts::broker_backoff::step(
             "chromecast-control", &mut backoff, event, |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_))) else {
             continue;
