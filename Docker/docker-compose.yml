@@ -9,6 +9,10 @@
 # ONE PROJECT WITH THE REST (`apk-audio`), so the plugins clump with the node.
 name: apk-audio
 
+# IN THE POD: the discovery engine's compose file must `include:` this one, and
+# DockTor's K8/plugin-includes.sh fails when it does not (PLAN-3395.01).
+x-apk-plugin: true
+
 services:
   chromecast:
     extends:
