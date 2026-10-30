@@ -19,6 +19,13 @@ services:
       file: "../../../DISCOVERY.Engine/Docker/plugin-base.yml"
       service: plugin-host
     container_name: Plugin-CHROMECAST
+    # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
+    # these with docker inspect, so its purpose and endpoint panes keep no list.
+    labels:
+      audio.apk.purpose: "Chromecast browse and control"
+      audio.apk.purpose.what: "apk-chromecast: finds Chromecasts on the LAN and controls them -- browse and control in one process -- publishing to the broker only."
+      audio.apk.purpose.why: "Same single-publisher reason as AppleTV. Without it the Chromecasts in the room are absent from the bus."
+      audio.apk.endpoint.1: "copy tcp://127.0.0.1:8009 Cast V2 TLS socket"
     command: ["apk-chromecast"]
     profiles: [vendors]
 
