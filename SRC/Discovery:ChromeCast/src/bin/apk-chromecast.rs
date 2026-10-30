@@ -1,5 +1,16 @@
 // Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apk-chromecast` — Chromecast browse AND control, one process for the same reason as AppleTV (PLAN-3316.01).
+//!
+//! `panels = [chromecast]` (PLAN-3413.01): the runner compiles in
+//! `gui/manifest.json` + `gui/chromecast/chromecast.json` and presents every
+//! Cast device this plugin publishes as its own panel, retained at
+//! `APK.audio/System/Gui/Panels/<key>` — the OS "Device Consoles" display draws
+//! it with no Google Cast window open.
 
-apk_plugin_runner::main!(token = "chromecast", lib = apkaudio_chromecast, run = [run_browse_agent, run_control_agent]);
+apk_plugin_runner::main!(
+    token = "chromecast",
+    lib = apkaudio_chromecast,
+    run = [run_browse_agent, run_control_agent],
+    panels = [chromecast],
+);

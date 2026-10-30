@@ -135,6 +135,7 @@ it at run time. Published retained at `APK.audio/System/Protocols/chromecast/con
 | `service_type`, `domain` | `_googlecast._tcp`, `local.` | published only; the browse type is the constant `CAST_SERVICE` in `lib.rs` |
 | `presence_protocols` | `chromecast` | `apk_plugin_runner::presence` |
 | `presence_inactive_after_s` | `0` — departures only (mDNS goodbye or lapsed TTL) | `apk_plugin_runner::presence` |
+| `panels_expire_after_s` | `120` — four missed 30 s restates | `apk_plugin_runner::panels::expire_after_from_config` |
 
 Environment (from `plugin-base.yml`): `MQTT_HOST` (`APK_BAREMETAL_MQTT_HOST`,
 default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
@@ -145,6 +146,17 @@ default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
 `SRC/Discovery:ChromeCast/gui/manifest.json` declares the `chromecast` family
 (tab `7_Google_Cast`, tree `7_Device_Consoles`); the panel template is
 `gui/chromecast/chromecast.json`.
+
+Each device presents its own panel (PLAN-3413.01). `apk-chromecast.rs` names
+`panels = [chromecast]`, so apk-plugin-runner compiles both files in, binds the
+template to every device this plugin publishes under
+`…/chromecast/Device/<category>/<device>` (`${model}`, `device_state` →
+`<device>/<field>`, `device_control` → `<device>/Control/<Verb>`), and keeps it
+retained at `APK.audio/System/Gui/Panels/chromecast-<category>-<device>` with
+placement `Device_Consoles`. The OS "Device Consoles" display draws it with no
+Google Cast window open. The panel is emptied when the device has been silent
+for `panels_expire_after_s`. Measured 2026-10-30 against a private broker: nine
+Cast devices, nine panels of about 11 KiB, one broker session.
 
 ## Build, run, test
 
