@@ -54,8 +54,10 @@ The control agent publishes nothing; it only logs.
 The control agent subscribes to `APK.audio/System/Protocols/chromecast/Device/#`
 (derived from `topics::protocols`, the same root the browser writes):
 
-* `{category}/{name}/addresses` and `/port` — the address book. Both are unkept,
-  so a freshly started control agent learns an endpoint at the next 30 s restate.
+* `{category}/{name}/addresses` and `/port` — the fallback address book. Both are
+  unkept (restated every 30 s), so the control agent first asks the browse agent
+  in the same process (`endpoint_of`), which has the endpoint the moment mDNS
+  resolves the device.
 * `{category}/{name}/Control/<Verb>` — a number, `true`/`on`, text, or the
   console's `{"value": …}` envelope.
 
@@ -160,7 +162,7 @@ COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.CHROME
 The self test (`src/self_test.rs`, module `chromecast`) checks, without a socket,
 that the self-test topics build, `config.ini` still names the module and a Cast
 message encodes with its length prefix. Last checked 2026-10-30:
-`apkaudio-chromecast` 22 tests passed; `apkaudio-google-cast` 46 + 3 + 1 passed.
+`apkaudio-chromecast` 23 tests passed; `apkaudio-google-cast` 46 + 3 + 1 passed.
 
 ## Philosophy
 
@@ -174,8 +176,10 @@ What this code actually does, and where it does it.
   the friendly name, the category or the IP — `src/lib.rs` (`sighting.serial(&cast_id)`).
   The topic *tree* is still keyed on category and friendly name, which a person
   can rename.
-* **One discovery, two readers.** The control agent builds its address book
-  from the browse agent's `addresses`/`port`, not a second scan — `src/control.rs`.
+* **One discovery, two readers.** The control agent takes each endpoint from the
+  browse agent in the same process (`remember_endpoint` / `endpoint_of`), with
+  the `addresses`/`port` topics as fallback — never a second scan — `src/lib.rs`,
+  `src/control.rs`.
 * **The topic root is derived, never typed.** Browser and controller both use
   `device_root()` from `topics::protocols` — `src/lib.rs`, `src/control.rs`.
 * **A press is an event, a level is state.** Retained or falsy presses are

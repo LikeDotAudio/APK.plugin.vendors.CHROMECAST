@@ -40,10 +40,12 @@
 //! **This crate is the owner of Cast control, and the ruling is PLAN-661.01's.**
 //! It was taken on measurement, not preference:
 //!
-//! - `Core/orchestrator/src/workers/discovery.rs:12,17` spawns this crate's two
-//!   agents. Nothing anywhere launches `cast-agent`; that binary has no caller.
-//! - This crate is a workspace member (`APK:BareMetal/Cargo.toml:149`) and an
-//!   orchestrator dependency. The other crate is its own workspace island.
+//! - `src/bin/apk-chromecast.rs` runs this crate's two agents under
+//!   `apk-plugin-runner` as the container `Plugin-CHROMECAST` (PLAN-3316.01).
+//!   Nothing anywhere launches `cast-agent`; that binary has no caller.
+//! - This crate is a member of the plugin workspace
+//!   (`PODS/POD.THICK/DISCOVERY.Engine/SRC/Cargo.toml`); the other crate
+//!   (`SRC/Chromecast`, `apkaudio-google-cast`) is its own workspace island.
 //! - Thirteen `7_Device_Consoles/*/chromecast.json` publish onto
 //!   `…/Device/<category>/<device>/Control/<Verb>`, which [`control`] serves.
 //!   **Nothing in this repository publishes or subscribes to
@@ -258,11 +260,47 @@ fn drop_other_categories(
     }
 }
 
+/// Where each resolved device can be reached: `{<category>/<device>:
+/// (address, port)}`, written by the browse agent the moment mDNS resolves a
+/// device and read by the control agent in the same process.
+///
+/// IN-PROCESS, NOT OVER THE BUS. The control agent used to learn addresses
+/// only from the `addresses`/`port` topics — which are published unretained
+/// and restated every 30 s — so after a restart a console press could wait up
+/// to 30 s for an endpoint. Both agents are one binary (`apk-chromecast`), so
+/// the browse agent hands the endpoint over directly. LOOSE-chromecast-discovery-chromecast.
+fn endpoints() -> &'static std::sync::Mutex<std::collections::HashMap<String, (String, u16)>> {
+    static BOOK: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, (String, u16)>>> =
+        std::sync::OnceLock::new();
+    BOOK.get_or_init(Default::default)
+}
+
+/// Record where `device` (`<category>/<device>`) is, dropping the same device
+/// under any other category so a recategorised device has one endpoint.
+pub(crate) fn remember_endpoint(category: &str, device: &str, address: &str, port: u16) {
+    let mut book = endpoints().lock().unwrap_or_else(|e| e.into_inner());
+    let tail = format!("/{device}");
+    book.retain(|key, _| !key.ends_with(&tail));
+    book.insert(format!("{category}/{device}"), (address.to_string(), port));
+}
+
+/// Forget `device` under every category.
+pub(crate) fn forget_endpoint(device: &str) {
+    let tail = format!("/{device}");
+    endpoints().lock().unwrap_or_else(|e| e.into_inner()).retain(|key, _| !key.ends_with(&tail));
+}
+
+/// The endpoint the browse agent last resolved for `<category>/<device>`.
+pub(crate) fn endpoint_of(key: &str) -> Option<(String, u16)> {
+    endpoints().lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+}
+
 /// Blocking browse loop — run this on a dedicated thread.
 ///
-/// Publishes retained device topics as devices resolve, and clears them (empty
-/// retained payload) when a device leaves, so the Discovered tab reflects what
-/// is actually present rather than everything ever seen.
+/// Publishes each device's topics as it resolves (unretained, restated every
+/// `RESTATE`), and drops them from the restate register when it leaves, so
+/// the Discovered tab reflects what is present rather than everything ever
+/// seen. Hands each endpoint to the control agent through `remember_endpoint`.
 pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mut opts = rumqttc::MqttOptions::new("apkaudio-chromecast", mqtt_host, mqtt_port);
     opts.set_keep_alive(std::time::Duration::from_secs(30));
@@ -327,6 +365,11 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     // record and therefore cannot rebuild one — can still name the device it
     // has to retract.
     let mut sightings: std::collections::HashMap<String, Sighting> =
+        std::collections::HashMap::new();
+    // mDNS instance → the device segment its topics are filed under. A removal
+    // names the INSTANCE (`Chromecast-Audio-<uuid>`), the topics name the
+    // friendly name, so without this a removed device kept being restated.
+    let mut devices: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
 
     // The restate clock. Unkept, publishing nothing between mDNS events means
@@ -409,6 +452,14 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // before publishing the current one, so recategorisation moves a
                 // device rather than cloning it.
                 drop_other_categories(&mut published, &sanitize_segment(&friendly), Some(&sanitize_segment(category)));
+                if let Some(address) = addresses.first() {
+                    remember_endpoint(
+                        &sanitize_segment(category),
+                        &sanitize_segment(&friendly),
+                        address,
+                        info.get_port(),
+                    );
+                }
 
                 // EVERY field, EVERY resolution — and again on the restate
                 // timer. The dedupe that used to live here was free only while
@@ -457,6 +508,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                     sighting = sighting.firmware(&version);
                 }
                 apk_plugin_runner::presence::seen(&sighting, Some(&prefix));
+                devices.insert(instance.clone(), sanitize_segment(&friendly));
                 sightings.insert(instance, sighting);
 
                 // Only when it is news — a speaker re-announcing is not an
@@ -478,7 +530,12 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // category rather than leave one restating in whichever it used.
                 let instance = sanitize_segment(fullname.trim_end_matches(CAST_SERVICE));
                 println!("   👋 [CAST] removed {fullname}");
-                // keep = None: drop it everywhere.
+                // keep = None: drop it everywhere — under the device segment
+                // its topics were filed under, and the instance as before.
+                if let Some(device) = devices.remove(&instance) {
+                    drop_other_categories(&mut published, &device, None);
+                    forget_endpoint(&device);
+                }
                 drop_other_categories(&mut published, &instance, None);
                 // Forget both, so a device that comes back is published in full
                 // and starts a NEW spell rather than resuming the old one.
@@ -508,6 +565,20 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The control agent finds an endpoint the moment browse resolves it — no
+    /// bus round trip, no 30 s restate to wait for — and a recategorised or
+    /// removed device leaves no stale endpoint behind.
+    #[test]
+    fn a_resolved_endpoint_is_in_hand_for_control_at_once() {
+        remember_endpoint("Video_Cast", "Den_TV_test", "192.0.2.7", 8009);
+        assert_eq!(endpoint_of("Video_Cast/Den_TV_test"), Some(("192.0.2.7".into(), 8009)));
+        remember_endpoint("Speaker", "Den_TV_test", "192.0.2.8", 8009);
+        assert_eq!(endpoint_of("Video_Cast/Den_TV_test"), None, "recategorised: one endpoint");
+        assert_eq!(endpoint_of("Speaker/Den_TV_test"), Some(("192.0.2.8".into(), 8009)));
+        forget_endpoint("Den_TV_test");
+        assert_eq!(endpoint_of("Speaker/Den_TV_test"), None);
+    }
 
     /// The unkept policy, enforced rather than merely documented.
     ///

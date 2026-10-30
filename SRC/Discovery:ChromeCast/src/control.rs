@@ -16,7 +16,7 @@
 //! second topic tree, `APK.audio/System/Vendors/Google/Chromecast/<Device>/cmd/
 //! <verb>`. It is research: no launcher in the repository starts its
 //! `cast-agent`, and nothing but that binary reads or writes that tree. The
-//! consoles publish here, the orchestrator spawns this, and the contract
+//! consoles publish here, `apk-chromecast` runs this, and the contract
 //! declares this root — so a verb a console needs is added HERE. PLAN-661.01
 //! carries the measurement and the crate header carries the ruling. `LOAD` and
 //! `chime` were the last two verbs the research crate had and this one did not;
@@ -26,11 +26,14 @@
 //!
 //! # Where the address comes from
 //!
-//! Not from a second scan. The browse agent already retains `addresses` and
-//! `port` for every device it finds, so this subscribes to those topics and
-//! builds its address book out of them. One discovery, two readers — and a
-//! device that moves to a new DHCP lease is followed automatically, because the
-//! same retained topic that told the Discovered tab also tells this.
+//! Not from a second scan. The browse agent runs in this same process
+//! (`apk-chromecast`) and hands every resolved endpoint over directly
+//! (`crate::remember_endpoint`), so a press finds the device as soon as mDNS
+//! has resolved it. The `addresses` and `port` topics the browse agent
+//! publishes are NOT retained — they are restated every 30 s — so they are
+//! only the fallback here, for a device this process has not resolved itself.
+//! One discovery, two readers, and a device that moves to a new DHCP lease is
+//! followed on its next resolution.
 //!
 //! # Retained messages are state, not commands
 //!
@@ -58,7 +61,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// plain media at it, and the sensible default for a LAUNCH with nothing chosen.
 const DEFAULT_APP: &str = "CC1AD845";
 
-/// Where a device can be reached, as learned from the retained discovery topics.
+/// Where a device can be reached, as learned from the (unretained, restated)
+/// discovery topics — the fallback behind `crate::endpoint_of`.
 #[derive(Clone, Debug, Default)]
 struct Endpoint {
     address: String,
@@ -311,10 +315,13 @@ fn handle_control(
         return;
     }
 
-    let endpoint = {
-        let b = book.lock().unwrap_or_else(|e| e.into_inner());
-        b.endpoints.get(device).cloned()
-    };
+    // The browse agent's own resolution first; the bus-learned book second.
+    let endpoint = crate::endpoint_of(device)
+        .map(|(address, port)| Endpoint { address, port })
+        .or_else(|| {
+            let b = book.lock().unwrap_or_else(|e| e.into_inner());
+            b.endpoints.get(device).cloned()
+        });
     let Some(endpoint) = endpoint.filter(|e| !e.address.is_empty()) else {
         println!("⚠️  [CAST-CTL] {device} has no address yet — {verb} dropped");
         return;
