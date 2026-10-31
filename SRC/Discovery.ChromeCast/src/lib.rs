@@ -79,6 +79,7 @@
 
 pub mod cast_v2;
 pub mod control;
+pub mod youtube;
 
 pub use control::run_control_agent;
 

@@ -48,7 +48,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::cast_v2::{CastSession, DEFAULT_CHIME_SETTLE, HEARTBEAT_INTERVAL};
+use crate::cast_v2::{CastSession, CastStatus, DEFAULT_CHIME_SETTLE, HEARTBEAT_INTERVAL};
 
 
 /// How long to wait on a device that may be asleep behind the television.
@@ -81,6 +81,9 @@ struct Book {
     /// It is a URL the DEVICE fetches, so it must resolve from the device's own
     /// network position rather than from this host's.
     media_urls: HashMap<String, String>,
+    /// An explicit MIME type for the next `Load`, per device. Empty or absent
+    /// means "guess from the URL" (`cast_v2::guess_content_type`).
+    content_types: HashMap<String, String>,
 }
 
 /// Open sessions, keyed the same way. Sessions are opened on the first command
@@ -88,11 +91,29 @@ struct Book {
 /// volume fader being dragged sends a great many of them.
 type Sessions = Arc<Mutex<HashMap<String, CastSession>>>;
 
+/// `Cast` is the one-gesture verb: its value IS the link. A YouTube or
+/// YouTube Music link goes to YouTube's own receiver over the lounge
+/// ([`crate::youtube`]); anything else is a `LOAD` on the Default Media
+/// Receiver, exactly as `MediaUrl` + `Load`. It is a press — live only — and
+/// its text is the payload, so "truthy" does not apply to it.
+///
 /// Every `Control/<Verb>` this agent obeys — the match in `send` plus the
-/// three it remembers or runs itself (`AppId`, `MediaUrl`, `Chime`). The panel
-/// test in `lib.rs` holds every console button to this list.
-pub(crate) const CONTROL_VERBS: [&str; 13] = [
-    "Volume", "Mute", "Play", "Pause", "Stop", "Next", "Previous", "Load", "Launch", "Quit", "AppId", "MediaUrl", "Chime",
+/// ones it remembers or runs itself (`AppId`, `MediaUrl`, `ContentType`,
+/// `Chime`). The panel test in `lib.rs` holds every console button to this list.
+pub(crate) const CONTROL_VERBS: [&str; 17] = [
+    "Volume", "Mute", "Play", "Pause", "Stop", "Next", "Previous", "Seek", "Load", "Launch", "Quit",
+    "AppId", "MediaUrl", "ContentType", "Chime", "Status", "Cast",
+];
+
+/// What an OPEN session says about its device, beside the discovery fields:
+/// `…/Device/<category>/<name>/<leaf>`. Not retained, restated on every
+/// heartbeat (5 s) while the session is open, and blanked (an empty payload,
+/// which every reader takes as deletion) when it closes — so a window never
+/// shows a now-playing for a session that is gone. A device nobody has
+/// commanded has no session and so no live status; `Status` opens one.
+pub(crate) const STATUS_KEYS: [&str; 9] = [
+    "cast_app", "cast_app_id", "volume_level", "muted", "player_state", "position", "duration",
+    "now_playing", "media_session",
 ];
 
 /// Blocking control loop — run this on a dedicated thread.
@@ -137,13 +158,19 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     // the running app's transport id comes from.
     {
         let sessions = Arc::clone(&sessions);
+        let client = client.clone();
+        let device_root = device_root.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(HEARTBEAT_INTERVAL);
             let mut open = sessions.lock().unwrap_or_else(|e| e.into_inner());
             open.retain(|device, session| match pump(session) {
-                Ok(()) => true,
+                Ok(()) => {
+                    publish_status(&client, &device_root, device, Some(&session.status()));
+                    true
+                }
                 Err(e) => {
                     println!("⚠️  [CAST-CTL] {device} dropped the session: {e}");
+                    publish_status(&client, &device_root, device, None);
                     false
                 }
             });
@@ -229,6 +256,9 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
             // address. PLAN-914.01.
             [leaf, verb] if *leaf == apkaudio_contracts::topics::DEVICE_CONTROL_LEAF => {
                 let value = Value::parse(&payload);
+                // What the command did is published by the heartbeat thread
+                // once the device has answered — not here: `drain` waits out a
+                // quiet socket, and a dragged fader cannot wait 5 s a step.
                 handle_control(&device, verb, &value, publish.retain, &book, &sessions);
             }
             // THE TOPIC EVERY CAST CONSOLE DECLARES AND NOTHING SERVES, said out
@@ -267,6 +297,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
             // bench). They are state this crate wrote, not commands; skipped in
             // silence (PLAN-3368.01).
             [leaf] if crate::DEVICE_KEYS.contains(leaf)
+                || STATUS_KEYS.contains(leaf)
                 || *leaf == apk_plugin_runner::presence::LINK_LEAF => {}
             // AND EVERYTHING ELSE SAYS SO TOO. A topic that arrives on a
             // subscription this crate asked for and is then discarded without a
@@ -393,13 +424,33 @@ fn handle_control(
         b.media_urls.insert(device.to_string(), value.text.clone());
         return;
     }
+    if verb == "ContentType" {
+        let mut b = book.lock().unwrap_or_else(|e| e.into_inner());
+        b.content_types.insert(device.to_string(), value.text.trim().to_string());
+        return;
+    }
 
     // Continuous state is obeyed however it arrives; a press is obeyed only
     // when it is a real press. See the module docs — this is what stops a
     // retained PLAY from replaying at every reconnect.
-    let momentary = !matches!(verb, "Volume" | "Mute");
-    if momentary && (retained || !value.truthy) {
-        return;
+    //
+    // `Seek` is neither: a position, so 0 (back to the start) is a real value
+    // and not a button at rest — but a retained seek replayed at reconnect
+    // would yank whatever is playing back to some old position, so it is
+    // obeyed live only.
+    if verb == "Seek" {
+        if retained || value.number.is_none() {
+            return;
+        }
+    } else if verb == "Cast" {
+        if retained || value.text.trim().is_empty() {
+            return;
+        }
+    } else {
+        let momentary = !matches!(verb, "Volume" | "Mute");
+        if momentary && (retained || !value.truthy) {
+            return;
+        }
     }
 
     // The browse agent's own resolution first; the bus-learned book second.
@@ -413,11 +464,13 @@ fn handle_control(
         println!("⚠️  [CAST-CTL] {device} has no address yet — {verb} dropped");
         return;
     };
-    let (app_id, media_url) = {
+    let (app_id, media_url, content_type) = {
         let b = book.lock().unwrap_or_else(|e| e.into_inner());
         (
-            b.app_ids.get(device).cloned().unwrap_or_else(|| DEFAULT_APP.to_string()),
+            b.app_ids.get(device).cloned().filter(|a| !a.trim().is_empty())
+                .unwrap_or_else(|| DEFAULT_APP.to_string()),
             b.media_urls.get(device).cloned().unwrap_or_default(),
+            b.content_types.get(device).cloned().unwrap_or_default(),
         )
     };
 
@@ -466,6 +519,33 @@ fn handle_control(
         return;
     }
 
+    // A YouTube link holds its device across three HTTPS round trips to
+    // youtube.com, so — like a chime — the session is taken out of the map
+    // while it works and the other devices keep their heartbeat.
+    if verb == "Cast" {
+        let link = value.text.trim().to_string();
+        if let Some(yt) = crate::youtube::parse_link(&link) {
+            let Some(mut session) = open.remove(device) else { return };
+            drop(open);
+            let outcome = match session.youtube_screen() {
+                Ok(Some(screen)) => crate::youtube::play(&screen, &yt)
+                    .map(|()| format!("▶️  [CAST-CTL] {device} YouTube {} {}", yt.video_id, yt.list_id)),
+                Ok(None) => Err("YouTube never came up on the device".to_string()),
+                Err(e) => {
+                    println!("⚠️  [CAST-CTL] {device} YouTube launch failed: {e} — dropping the session");
+                    return;
+                }
+            };
+            match outcome {
+                Ok(said) => println!("{said}"),
+                Err(e) => println!("⚠️  [CAST-CTL] {device} YouTube link not played: {e}"),
+            }
+            let mut open = sessions.lock().unwrap_or_else(|e| e.into_inner());
+            open.insert(device.to_string(), session);
+            return;
+        }
+    }
+
     let Some(session) = open.get_mut(device) else { return };
 
     let sent = match verb {
@@ -482,6 +562,19 @@ fn handle_control(
         "Stop" => session.media("STOP").map(drop),
         "Next" => session.media("QUEUE_NEXT").map(drop),
         "Previous" => session.media("QUEUE_PREV").map(drop),
+        "Seek" => value
+            .number
+            .map(|at| {
+                session.seek(at).map(|moved| {
+                    if !moved {
+                        println!("⚠️  [CAST-CTL] {device} Seek with no media session — nothing to move");
+                    }
+                })
+            })
+            .unwrap_or(Ok(())),
+        // Ask the receiver and the running app where they are. The answer
+        // arrives as status and is published by the caller.
+        "Status" => session.request_status().and_then(|_| session.request_media_status()),
         // A LOAD interrupts whatever the device was playing, which is what the
         // operator asked for by pressing it; `Quit` is the way back.
         "Load" => {
@@ -492,7 +585,11 @@ fn handle_control(
             session
                 .load(
                     &media_url,
-                    crate::cast_v2::guess_content_type(&media_url),
+                    if content_type.is_empty() {
+                        crate::cast_v2::guess_content_type(&media_url)
+                    } else {
+                        content_type.as_str()
+                    },
                     crate::cast_v2::STREAM_BUFFERED,
                 )
                 .map(|launched| {
@@ -500,6 +597,21 @@ fn handle_control(
                         println!("⚠️  [CAST-CTL] {device} never named an app to load into");
                     }
                 })
+        }
+        // Not YouTube (that returned above): a media URL, loaded as `Load`
+        // would, with the ContentType override if one is set.
+        "Cast" => {
+            let url = value.text.trim();
+            let kind = if content_type.is_empty() {
+                crate::cast_v2::guess_content_type(url)
+            } else {
+                content_type.as_str()
+            };
+            session.load(url, kind, crate::cast_v2::STREAM_BUFFERED).map(|launched| {
+                if !launched {
+                    println!("⚠️  [CAST-CTL] {device} never named an app to load into");
+                }
+            })
         }
         "Launch" => session.launch(&app_id),
         "Quit" => session.quit(),
@@ -515,12 +627,51 @@ fn handle_control(
     }
 }
 
+/// Publish what an open session knows — or, with `None`, blank every status
+/// leaf, because the session that knew it has closed.
+///
+/// `try_publish`: this runs under the sessions lock, and a full outbound queue
+/// must cost one stale status line, never the heartbeat of every device.
+fn publish_status(client: &rumqttc::Client, root: &str, device: &str, status: Option<&CastStatus>) {
+    for (leaf, value) in status_leaves(status) {
+        let _ = client.try_publish(
+            format!("{root}/{device}/{leaf}"),
+            rumqttc::QoS::AtMostOnce,
+            false,
+            value.into_bytes(),
+        );
+    }
+}
+
+/// `(leaf, text)` for every [`STATUS_KEYS`] entry. A value the device has not
+/// stated is the empty string — removed by readers — never a made-up default.
+fn status_leaves(status: Option<&CastStatus>) -> Vec<(&'static str, String)> {
+    let Some(s) = status else {
+        return STATUS_KEYS.iter().map(|k| (*k, String::new())).collect();
+    };
+    let text = |v: &Option<String>| v.clone().unwrap_or_default();
+    vec![
+        ("cast_app", text(&s.app_name)),
+        ("cast_app_id", text(&s.app_id)),
+        ("volume_level", s.volume.map(|v| format!("{}", (v * 100.0).round())).unwrap_or_default()),
+        ("muted", s.muted.map(|m| m.to_string()).unwrap_or_default()),
+        ("player_state", text(&s.media.player_state)),
+        ("position", s.media.current_time.map(|t| format!("{t:.1}")).unwrap_or_default()),
+        ("duration", s.media.duration.map(|t| format!("{t:.1}")).unwrap_or_default()),
+        ("now_playing", text(&s.media.content_id)),
+        ("media_session", s.media.session.map(|n| n.to_string()).unwrap_or_default()),
+    ]
+}
+
 /// Keep one session alive: answer anything pending, then PING.
 fn pump(session: &mut CastSession) -> std::io::Result<()> {
     // Whatever arrived since the last pass, then the PING. `drain` is the
     // session's own, shared with the wait a chime holds across its sound so
     // there is one answer to "what does an inbound frame mean" and not two.
     session.drain()?;
+    // The playhead moves without the app saying so; asking each beat is what
+    // keeps `position` honest. A no-op with nothing running.
+    session.request_media_status()?;
     session.ping()
 }
 
@@ -636,5 +787,34 @@ mod tests {
         // And a device that was never given one is empty rather than absent, so
         // the press can refuse instead of loading "".
         assert!(book.media_urls.get("Speakers/Office").cloned().unwrap_or_default().is_empty());
+    }
+
+    #[test]
+    fn a_closed_session_blanks_every_status_leaf() {
+        let blank = status_leaves(None);
+        assert_eq!(blank.len(), STATUS_KEYS.len());
+        assert!(blank.iter().all(|(_, v)| v.is_empty()));
+    }
+
+    #[test]
+    fn status_is_what_the_device_said_in_percent() {
+        let status = CastStatus { volume: Some(0.35), muted: Some(false), ..Default::default() };
+        let leaves: HashMap<_, _> = status_leaves(Some(&status)).into_iter().collect();
+        assert_eq!(leaves["volume_level"], "35");
+        assert_eq!(leaves["muted"], "false");
+        // Unstated is empty, never a default.
+        assert_eq!(leaves["player_state"], "");
+        for key in STATUS_KEYS {
+            assert!(leaves.contains_key(key), "{key} never published");
+            assert!(!crate::DEVICE_KEYS.contains(&key), "{key} collides with a discovery field");
+        }
+    }
+
+    #[test]
+    fn seek_zero_is_a_position_not_a_button_at_rest() {
+        let v = Value::parse(r#"{"value":0}"#);
+        assert_eq!(v.number, Some(0.0));
+        assert!(!v.truthy);
+        assert!(CONTROL_VERBS.contains(&"Seek"));
     }
 }

@@ -49,7 +49,16 @@ the TLS layer does not verify them (`DeviceCertUnverifiable`).
 * The presence identity is the Cast `id` (the device's UUID) as serial — never
   the friendly name, the category or the IP.
 
-The control agent publishes nothing; it only logs.
+The control agent publishes **live status** beside the discovery fields, for
+every device it holds a session to (a device is given one by its first
+command, or by `Status`): `cast_app`, `cast_app_id`, `volume_level` (percent),
+`muted`, `player_state`, `position`, `duration` (seconds), `now_playing`
+(content id / URL) and `media_session`. Not retained, restated every 5 s
+heartbeat, and blanked (empty payloads) when the session closes. Every value
+is what the device last said, never what this agent last sent.
+
+The Google Cast manager in the OS (`OS/Google Cast/manager`, launched from the
+`SPOG.Chromecast` softapp entry) is the front end for all of it.
 
 ## What it listens to
 
@@ -67,7 +76,11 @@ The control agent subscribes to `APK.audio/System/Protocols/chromecast/Device/#`
 |---|---|
 | `Volume` (0–100) | receiver `SET_VOLUME` level (÷100) |
 | `Mute` | receiver `SET_VOLUME` muted |
-| `Play` / `Pause` / `Stop` / `Next` / `Previous` | media `PLAY` / `PAUSE` / `STOP` / `QUEUE_NEXT` / `QUEUE_PREV` to the running app |
+| `Play` / `Pause` / `Stop` / `Next` / `Previous` | media `PLAY` / `PAUSE` / `STOP` / `QUEUE_NEXT` / `QUEUE_PREV` to the running app, naming its `mediaSessionId` (learned from `MEDIA_STATUS`; the Default Media Receiver refuses a transport command without one) |
+| `Seek` (seconds) | media `SEEK` to that position — live only, and `0` is a position, not a button at rest |
+| `Cast` (text: a link) | **one gesture.** A YouTube / YouTube Music link (watch, `youtu.be`, shorts, live, embed, `music.youtube.com`, `list=` playlists or a bare 11-character id) launches YouTube's receiver (`233637DE`), reads its `screenId` on `urn:x-cast:com.google.youtube.mdx`, and plays it through YouTube's lounge (`src/youtube.rs`: lounge token → bind → `setPlaylist`, HTTPS from this host to youtube.com). Anything else is a `LOAD` on the Default Media Receiver, as `MediaUrl` + `Load` |
+| `ContentType` (text) | remembered MIME type for the next `Load` / `Cast`; empty = guess from the URL (audio, video, HLS `m3u8`, DASH `mpd`, images) |
+| `Status` | opens a session if none is open and asks the receiver and the running app for status |
 | `AppId` (text) | remembered for the next `Launch`; default `CC1AD845` (Default Media Receiver) |
 | `MediaUrl` (text) | remembered for the next `Load` or `Chime` |
 | `Launch` / `Quit` | receiver `LAUNCH` the remembered app / `STOP` it |

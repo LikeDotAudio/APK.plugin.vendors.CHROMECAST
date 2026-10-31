@@ -255,6 +255,46 @@ pub struct CastSession {
     volume: Option<f64>,
     /// The last mute state the receiver reported, on the same terms.
     muted: Option<bool>,
+    /// The app the receiver last said was running (`appId`, `displayName`).
+    /// `load` reads `app_id` to know whether the Default Media Receiver is
+    /// already up, and a transport id belonging to some OTHER app is never a
+    /// place to send a `LOAD`.
+    app_id: Option<String>,
+    app_name: Option<String>,
+    /// The running app's media session, from its last `MEDIA_STATUS`.
+    ///
+    /// Every media command but `LOAD` and `GET_STATUS` names the session it
+    /// acts on; a `PAUSE` without `mediaSessionId` is answered `INVALID_REQUEST`
+    /// by the Default Media Receiver and does nothing.
+    media: MediaStatus,
+}
+
+/// What the running app last said about its media session.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaStatus {
+    pub session: Option<i64>,
+    /// `PLAYING`, `PAUSED`, `BUFFERING`, `IDLE` — the receiver's own word.
+    pub player_state: Option<String>,
+    /// Seconds into the media, as of the last status.
+    pub current_time: Option<f64>,
+    /// The URL being played, when the status carried it.
+    pub content_id: Option<String>,
+    /// Its length in seconds, when the status carried it (a live stream has none).
+    pub duration: Option<f64>,
+}
+
+/// Everything a session knows about its device, for the bus.
+///
+/// All of it read off the device's own status messages — nothing here is what
+/// this crate last SENT, because the remote in somebody's hand moves the same
+/// state without telling us.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CastStatus {
+    pub app_id: Option<String>,
+    pub app_name: Option<String>,
+    pub volume: Option<f64>,
+    pub muted: Option<bool>,
+    pub media: MediaStatus,
 }
 
 impl CastSession {
@@ -312,6 +352,9 @@ impl CastSession {
             transport_id: None,
             volume: None,
             muted: None,
+            app_id: None,
+            app_name: None,
+            media: MediaStatus::default(),
         };
         session.open_channel(RECEIVER)?;
         Ok(session)
@@ -379,20 +422,44 @@ impl CastSession {
             );
             return self.send(pong);
         }
-        if message.namespace == NS_RECEIVER {
+        if message.namespace == NS_RECEIVER && message_type(payload).as_deref() == Some("RECEIVER_STATUS") {
             // The same status that names the running app carries the device's
             // own volume, and a chime cannot restore a level it never read.
             if let Some((level, muted)) = volume_of(payload) {
-                self.volume = level;
-                self.muted = muted;
-            }
-            if let Some(id) = transport_id_of(payload) {
-                // A newly launched app needs its own channel opened before it
-                // will accept a media command, exactly as the receiver did.
-                if self.transport_id.as_deref() != Some(id.as_str()) {
-                    let _ = self.open_channel(&id);
-                    self.transport_id = Some(id);
+                if level.is_some() {
+                    self.volume = level;
                 }
+                if muted.is_some() {
+                    self.muted = muted;
+                }
+            }
+            // A status with no application is the idle screen: whatever app we
+            // were addressing has gone, and so has its media session. Keeping
+            // the old transport id would aim the next PAUSE at nothing.
+            self.app_id = scalar_after(payload, "\"appId\"");
+            self.app_name = scalar_after(payload, "\"displayName\"");
+            match transport_id_of(payload) {
+                Some(id) => {
+                    // A newly launched app needs its own channel opened before
+                    // it will accept a media command, exactly as the receiver
+                    // did — and then asked for its media session, which every
+                    // transport command has to name.
+                    if self.transport_id.as_deref() != Some(id.as_str()) {
+                        let _ = self.open_channel(&id);
+                        self.transport_id = Some(id);
+                        self.media = MediaStatus::default();
+                        let _ = self.request_media_status();
+                    }
+                }
+                None => {
+                    self.transport_id = None;
+                    self.media = MediaStatus::default();
+                }
+            }
+        }
+        if message.namespace == NS_MEDIA {
+            if let Some(media) = media_status_of(payload, &self.media) {
+                self.media = media;
             }
         }
         Ok(())
@@ -415,6 +482,30 @@ impl CastSession {
             NS_RECEIVER,
             format!(r#"{{"type":"GET_STATUS","requestId":{id}}}"#),
         ))
+    }
+
+    /// Ask the running app for its media session. A no-op with nothing running.
+    pub fn request_media_status(&mut self) -> std::io::Result<()> {
+        let Some(destination) = self.transport_id.clone() else {
+            return Ok(());
+        };
+        let id = self.next_id();
+        self.send(CastMessage::json(
+            &destination,
+            NS_MEDIA,
+            format!(r#"{{"type":"GET_STATUS","requestId":{id}}}"#),
+        ))
+    }
+
+    /// What the device last said about itself.
+    pub fn status(&self) -> CastStatus {
+        CastStatus {
+            app_id: self.app_id.clone(),
+            app_name: self.app_name.clone(),
+            volume: self.volume,
+            muted: self.muted,
+            media: self.media.clone(),
+        }
     }
 
     /// Volume as the protocol carries it: a unit float, not a percentage.
@@ -462,6 +553,11 @@ impl CastSession {
     /// Returns `false` when nothing is running: a PAUSE with no app to pause is
     /// not an error to report as a failure, it is a button pressed against an
     /// idle television, and the caller says so rather than logging a fault.
+    ///
+    /// The media session is named when one is known — the Default Media
+    /// Receiver refuses a transport command without it. Without one (the app
+    /// has not reported yet, or it is a custom receiver that never does) the
+    /// command still goes out bare, which is the best that can be done.
     pub fn media(&mut self, kind: &str) -> std::io::Result<bool> {
         let Some(destination) = self.transport_id.clone() else {
             return Ok(false);
@@ -470,7 +566,22 @@ impl CastSession {
         self.send(CastMessage::json(
             &destination,
             NS_MEDIA,
-            format!(r#"{{"type":"{kind}","requestId":{id}}}"#),
+            media_payload(kind, id, self.media.session, None),
+        ))?;
+        Ok(true)
+    }
+
+    /// `SEEK` to `seconds` into the media. Needs a media session: `false`
+    /// without one, because a seek has nothing to move.
+    pub fn seek(&mut self, seconds: f64) -> std::io::Result<bool> {
+        let (Some(destination), Some(session)) = (self.transport_id.clone(), self.media.session) else {
+            return Ok(false);
+        };
+        let id = self.next_id();
+        self.send(CastMessage::json(
+            &destination,
+            NS_MEDIA,
+            media_payload("SEEK", id, Some(session), Some(seconds.max(0.0))),
         ))?;
         Ok(true)
     }
@@ -531,20 +642,32 @@ impl CastSession {
         content_type: &str,
         stream_type: &str,
     ) -> std::io::Result<bool> {
-        self.launch(DEFAULT_MEDIA_RECEIVER)?;
+        // A transport id that belongs to some other app (YouTube, Spotify) is
+        // the one place a LOAD must never go: that app ignores it, and the
+        // operator sees a press that did nothing. So unless the Default Media
+        // Receiver is already the running app, it is launched and its OWN
+        // transport is waited for.
+        let ours = |s: &Self| {
+            s.transport_id.is_some() && s.app_id.as_deref() == Some(DEFAULT_MEDIA_RECEIVER)
+        };
+        if !ours(self) {
+            self.transport_id = None;
+            self.media = MediaStatus::default();
+            self.launch(DEFAULT_MEDIA_RECEIVER)?;
+        }
 
         // `handle` learns the transport id off the receiver status the LAUNCH
         // provokes, and opens the app's own connection channel on the way — a
         // `LOAD` sent before that channel exists is discarded by the device
         // without a word.
         let deadline = std::time::Instant::now() + LAUNCH_DEADLINE;
-        while self.transport_id.is_none() && std::time::Instant::now() < deadline {
+        while !ours(self) && std::time::Instant::now() < deadline {
             match self.read()? {
                 Some(message) => self.handle(&message)?,
                 None => self.request_status()?,
             }
         }
-        let Some(destination) = self.transport_id.clone() else {
+        let Some(destination) = self.transport_id.clone().filter(|_| ours(self)) else {
             return Ok(false);
         };
 
@@ -555,6 +678,50 @@ impl CastSession {
             load_payload(id, content_id, content_type, stream_type),
         ))?;
         Ok(true)
+    }
+
+    /// Step 1 of a YouTube link: get YouTube's receiver running and ask it for
+    /// its lounge `screenId` (see [`crate::youtube`] for the rest).
+    ///
+    /// `Ok(None)` when the app never came up or never named a screen within
+    /// [`LAUNCH_DEADLINE`] — a television that is not going to play, not a
+    /// protocol fault.
+    pub fn youtube_screen(&mut self) -> std::io::Result<Option<String>> {
+        use crate::youtube::{NS_YOUTUBE_MDX, YOUTUBE_APP};
+        let ours = |s: &Self| s.transport_id.is_some() && s.app_id.as_deref() == Some(YOUTUBE_APP);
+        if !ours(self) {
+            self.transport_id = None;
+            self.media = MediaStatus::default();
+            self.launch(YOUTUBE_APP)?;
+        }
+        let deadline = std::time::Instant::now() + LAUNCH_DEADLINE;
+        let mut asked = false;
+        while std::time::Instant::now() < deadline {
+            if ours(self) && !asked {
+                let destination = self.transport_id.clone().unwrap_or_default();
+                self.send(CastMessage::json(
+                    &destination,
+                    NS_YOUTUBE_MDX,
+                    r#"{"type":"getMdxSessionStatus"}"#.to_string(),
+                ))?;
+                asked = true;
+            }
+            match self.read()? {
+                Some(message) => {
+                    if message.namespace == NS_YOUTUBE_MDX {
+                        let payload = message.payload_utf8.as_deref().unwrap_or("");
+                        if let Some(screen) = crate::youtube::json_string_after(payload, "\"screenId\"") {
+                            return Ok(Some(screen));
+                        }
+                    }
+                    self.handle(&message)?;
+                }
+                None if !ours(self) => self.request_status()?,
+                // Asked and not answered within a read timeout: ask again.
+                None => asked = false,
+            }
+        }
+        Ok(None)
     }
 
     /// Raise the volume, play a sound, put the volume back.
@@ -693,13 +860,66 @@ fn scalar_after(fragment: &str, key: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
+/// The `type` of a Cast JSON payload, if it has one.
+fn message_type(payload: &str) -> Option<String> {
+    scalar_after(payload, "\"type\"")
+}
+
+/// Read a `MEDIA_STATUS` into what the session keeps, over `held`.
+///
+/// `None` for anything that is not a media status. An EMPTY status list is the
+/// app saying it has no media session — the session is cleared, not kept. A
+/// status that leaves out `media` (most of them: the receiver sends the full
+/// media block once, then only what changed) keeps the URL already held for the
+/// same session. Scanned, not deserialized, for the reason at
+/// [`transport_id_of`].
+fn media_status_of(payload: &str, held: &MediaStatus) -> Option<MediaStatus> {
+    if message_type(payload).as_deref() != Some("MEDIA_STATUS") {
+        return None;
+    }
+    let session = scalar_after(payload, "\"mediaSessionId\"").and_then(|v| v.parse::<i64>().ok());
+    let Some(session) = session else {
+        return Some(MediaStatus::default());
+    };
+    let same = held.session == Some(session);
+    Some(MediaStatus {
+        session: Some(session),
+        player_state: scalar_after(payload, "\"playerState\"")
+            .or_else(|| same.then(|| held.player_state.clone()).flatten()),
+        current_time: scalar_after(payload, "\"currentTime\"")
+            .and_then(|v| v.parse::<f64>().ok())
+            .or_else(|| same.then_some(held.current_time).flatten()),
+        content_id: scalar_after(payload, "\"contentId\"")
+            .or_else(|| same.then(|| held.content_id.clone()).flatten()),
+        duration: scalar_after(payload, "\"duration\"")
+            .and_then(|v| v.parse::<f64>().ok())
+            .or_else(|| same.then_some(held.duration).flatten()),
+    })
+}
+
+/// A media-namespace command: `kind`, naming the session when one is known,
+/// with a position for `SEEK`.
+pub fn media_payload(kind: &str, request_id: i64, session: Option<i64>, seek_to: Option<f64>) -> String {
+    let mut out = format!(r#"{{"type":"{}","requestId":{request_id}"#, escaped(kind));
+    if let Some(session) = session {
+        out.push_str(&format!(r#","mediaSessionId":{session}"#));
+    }
+    if let Some(at) = seek_to {
+        out.push_str(&format!(r#","currentTime":{at}"#));
+    }
+    out.push('}');
+    out
+}
+
 /// The MIME type to tell a Cast device to expect, from a URL's extension.
 ///
 /// A guess, and deliberately a small one: the receiver rejects a `LOAD` whose
 /// `contentType` it cannot play, so a wrong answer here fails as a clear
 /// protocol error rather than as silence. `audio/mpeg` is the fallback because
 /// every Cast device plays MP3, and a chime is an MP3 more often than it is
-/// anything else.
+/// anything else. Video, stills and the two streaming manifests are here
+/// because a Chromecast on a screen is the other half of this plugin; a console
+/// that knows better sends `ContentType` and this guess is not consulted.
 pub fn guess_content_type(content_id: &str) -> &'static str {
     // Query strings and fragments are not part of the filename.
     let path = content_id.split(['?', '#']).next().unwrap_or(content_id);
@@ -708,7 +928,15 @@ pub fn guess_content_type(content_id: &str) -> &'static str {
         "ogg" | "opus" => "audio/ogg",
         "flac" => "audio/flac",
         "m4a" | "aac" => "audio/mp4",
-        "webm" => "audio/webm",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "m3u8" => "application/x-mpegURL",
+        "mpd" => "application/dash+xml",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
         _ => "audio/mpeg",
     }
 }
@@ -790,6 +1018,46 @@ mod tests {
         );
         let payload = msg.payload_utf8.unwrap();
         assert!(payload.contains("\"level\":0.7"), "{payload}");
+    }
+
+    #[test]
+    fn a_video_is_cast_as_a_video_and_a_manifest_as_a_stream() {
+        assert_eq!(guess_content_type("https://host/BigBuckBunny.mp4"), "video/mp4");
+        assert_eq!(guess_content_type("https://host/live/index.m3u8?t=1"), "application/x-mpegURL");
+        assert_eq!(guess_content_type("https://host/still.JPG"), "image/jpeg");
+    }
+
+    #[test]
+    fn a_transport_command_names_the_media_session() {
+        // The Default Media Receiver answers a bare PAUSE with INVALID_REQUEST.
+        assert_eq!(media_payload("PAUSE", 7, Some(3), None),
+                   r#"{"type":"PAUSE","requestId":7,"mediaSessionId":3}"#);
+        assert_eq!(media_payload("SEEK", 8, Some(3), Some(42.5)),
+                   r#"{"type":"SEEK","requestId":8,"mediaSessionId":3,"currentTime":42.5}"#);
+        assert_eq!(media_payload("PLAY", 9, None, None), r#"{"type":"PLAY","requestId":9}"#);
+    }
+
+    #[test]
+    fn a_media_status_is_read_and_an_empty_one_ends_the_session() {
+        let full = r#"{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playbackRate":1,
+            "playerState":"PLAYING","currentTime":12.5,"media":{"contentId":"http://h/a.mp4",
+            "contentType":"video/mp4","duration":596.5}}],"requestId":0}"#;
+        let held = media_status_of(full, &MediaStatus::default()).unwrap();
+        assert_eq!(held.session, Some(1));
+        assert_eq!(held.player_state.as_deref(), Some("PLAYING"));
+        assert_eq!(held.current_time, Some(12.5));
+        assert_eq!(held.content_id.as_deref(), Some("http://h/a.mp4"));
+
+        // A partial update keeps the URL it did not repeat.
+        let partial = r#"{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1,"playerState":"PAUSED","currentTime":20}]}"#;
+        let next = media_status_of(partial, &held).unwrap();
+        assert_eq!(next.player_state.as_deref(), Some("PAUSED"));
+        assert_eq!(next.content_id.as_deref(), Some("http://h/a.mp4"));
+        assert_eq!(next.duration, Some(596.5));
+
+        let empty = r#"{"type":"MEDIA_STATUS","status":[],"requestId":4}"#;
+        assert_eq!(media_status_of(empty, &next), Some(MediaStatus::default()));
+        assert_eq!(media_status_of(r#"{"type":"PONG"}"#, &next), None);
     }
 
     #[test]
