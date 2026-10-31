@@ -25,4 +25,4 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 # Cast hardware is not all Google-built — JBL, Sony and Lenovo ship Cast
 # devices — so the OUI in the SLAAC address says who actually made the box.
-apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP", rev = "7ba39dd001fea80828ac310280fc3b4b5c180cb3" }
+apkaudio-maclookup = { git = "https://github.com/LikeDotAudio/APK.plugin.protocol.MAC_LOOKUP", tag = "maclookup-v0.2.0" }

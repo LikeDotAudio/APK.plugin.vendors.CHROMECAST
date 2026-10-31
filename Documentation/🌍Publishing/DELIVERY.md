@@ -46,3 +46,4 @@ Part of the shared plugin image (`apk-plugins:local`, container `Plugin-CHROMECA
 - **Compose volumes** — the copied volume block is `include: ../../../DISCOVERY.Engine/Docker/plugin-volumes.yml` (`docker compose config` byte-identical). The relative `extends`/`members/` symlink: Kept by design (house plugin pattern, PRINCIPLES.md).
 
 Verified: `cargo test -p apkaudio-chromecast` 27 passed, no warnings.
+- **LIB.MAC_LOOKUP pinned by tag** (owner-authorised tag wave, 2026-10-31) — `apkaudio-maclookup` repinned from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` (b670f2c), beside the SDK at `sdk-v0.6`; the engine `[patch]`/`members/` design is unchanged. A standalone build now gets the multi-writer cache and `Mac` as well as the runner `Session`/`unkept` this crate adopted: verified by copying the crate alone (no `.cargo` patch, no lock) and running `cargo test` against GitHub — passes, as does the workspace `cargo test -p`.
