@@ -62,16 +62,11 @@ pub const STATE_KEYS: [&str; 23] = [
     "last_poll",
 ];
 
-/// Liveness of the agent itself, as opposed to any one device.
-///
-/// Every per-device `online` flag is only as true as the agent that wrote it.
-/// Kill the agent and those flags freeze mid-truth: the bus goes on claiming a
-/// speaker is online and playing, forever, because nobody is left to say
-/// otherwise. This topic is the broker's own dead-man switch — registered as a
-/// Last Will, so the BROKER publishes `false` here when the agent's connection
-/// drops for any reason, including a kill or a power cut. A subscriber that
-/// sees `false` here should treat the whole tree below as stale.
-pub const AGENT_ONLINE_TOPIC: &str = "APK.audio/System/Vendors/Google/Chromecast/_agent/online";
+// `AGENT_ONLINE_TOPIC` (`…/Chromecast/_agent/online`, true/false) WAS HERE.
+// The agent's liveness is now the contract's: `AgentReport` publications and a
+// Last Will of `unavailable` on `System/Protocols/google_cast/incoming/state`
+// (see `bin/cast-agent.rs`, RP-08, LOOSE-sdk-plugin-chromecast). A subscriber
+// that reads `unavailable` there should treat the tree below as stale.
 
 /// Commands this crate accepts on `<Device>/cmd/<verb>`.
 #[derive(Clone, Copy, Debug, PartialEq)]

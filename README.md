@@ -130,7 +130,10 @@ own Cargo workspace with its own `Cargo.lock`. Bins:
   tree is not retained.
 * `cast-agent` — an MQTT agent publishing retained state under
   `APK.audio/System/Vendors/Google/Chromecast/<Device>/…`, commands on
-  `…/cmd/<verb>`, last will `…/_agent/online`.
+  `…/cmd/<verb>`. Its broker is `MQTT_HOST` / `MQTT_PORT` (no literal
+  default host), its session is paced by `broker_backoff::drain`, and its own
+  liveness is the contract's: `AgentReport` under the token `google_cast` and a
+  last will of `unavailable` on `APK.audio/System/Protocols/google_cast/incoming/state`.
 
 **Nothing builds it into an image or starts it.** `apkaudio-chromecast` owns
 Cast control (PLAN-661.01, PLAN-1043.01 ported `Load` and `Chime` across); the

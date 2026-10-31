@@ -10,6 +10,24 @@
 //!   cast-agent [--mqtt-host H] [--mqtt-port N] [--interval S]
 //!              [--rediscover S] [--source mdns|mqtt] [--chime-url URL]
 //!
+//! The broker is `MQTT_HOST` / `MQTT_PORT` from the environment, as every
+//! plugin container gets it; the flags override them for a one-off run. There
+//! is NO literal default host: an agent told no broker says so and stops
+//! rather than guess `127.0.0.1` (RP-08, LOOSE-sdk-plugin-chromecast).
+//!
+//! # Liveness, in the contract's words
+//!
+//! This binary runs without the plugin runner, so it states its own liveness
+//! the way the runner does for a plugin, under its own token
+//! [`AGENT_TOKEN`] (`google_cast`, not `chromecast`, whose `incoming/state` the
+//! runner of `apk-chromecast` owns): `AgentReport::listening(..).publications()`
+//! on every CONNACK, and a Last Will of `unavailable` on
+//! `System/Protocols/google_cast/incoming/state`. The old
+//! `Vendors/Google/Chromecast/_agent/online` true/false leaf is gone — those
+//! were not words in `AGENT_STATES`. The session is drained by
+//! `broker_backoff::drain`, so a refused or absent broker is paced and logged
+//! once, not retried in a tight loop.
+//!
 //! `--source mqtt` takes the device list from the tree that
 //! `apkaudio-chromecast` already publishes (restated every 30 s, not retained,
 //! so each rediscovery listens one whole restate period) instead of browsing
@@ -64,10 +82,20 @@ use std::time::{Duration, Instant};
 
 use rumqttc::{Client, Event, LastWill, MqttOptions, Packet, QoS};
 
+use apkaudio_contracts::agent_state::{AgentReport, AgentState};
+use apkaudio_contracts::{baremetal_io, broker_backoff};
 use apkaudio_google_cast::discovery::{self, CastEndpoint};
 use apkaudio_google_cast::mqtt::{
-    self, AGENT_ONLINE_TOPIC, Command, TOPIC_ROOT, parse_command, parse_command_topic,
+    self, Command, TOPIC_ROOT, parse_command, parse_command_topic,
 };
+
+/// The bus token this binary states its liveness under. Not `chromecast`:
+/// that token's `incoming/state` is the runner's, for `apk-chromecast`.
+const AGENT_TOKEN: &str = "google_cast";
+
+/// The standard MQTT port (IANA 1883), used only when `MQTT_PORT` is unset —
+/// a wire constant, not a guess at where a broker lives.
+const MQTT_DEFAULT_PORT: u16 = 1883;
 use apkaudio_google_cast::session::{
     self, BoundedStatus, CastError, ChimeVerdict, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_STATUS_CEILING, RestoreOutcome, Session,
@@ -127,13 +155,27 @@ fn main() {
     // Dead-man switch: the broker publishes this the moment our connection
     // drops, however it drops. Without it, killing the agent leaves every
     // per-device `online: true` standing on the bus with nothing behind it.
-    opts.set_last_will(LastWill::new(
-        AGENT_ONLINE_TOPIC,
-        "false",
-        QoS::AtLeastOnce,
-        true,
-    ));
+    // The word is the contract's `unavailable`, on the same leaf the runner
+    // wills for a plugin, so every reader of agent state already renders it.
+    match baremetal_io::module_incoming(AGENT_TOKEN, "state") {
+        Ok((will_topic, _)) => opts.set_last_will(LastWill::new(
+            will_topic,
+            AgentState::Unavailable.as_str(),
+            QoS::AtLeastOnce,
+            true,
+        )),
+        Err(e) => {
+            eprintln!("🛑 [CAST] {AGENT_TOKEN} is not a bus token: {e}");
+            std::process::exit(2);
+        }
+    };
     let (client, mut connection) = Client::new(opts, 64);
+    let state_publications = AgentReport::listening(
+        AGENT_TOKEN,
+        &format!("Cast V2 control, discovery by {}", if config.source == Source::Mdns { "mdns" } else { "mqtt" }),
+    )
+    .and_then(|r| r.publications())
+    .unwrap_or_default();
 
     let command_topic = format!("{TOPIC_ROOT}/+/cmd/+");
 
@@ -170,9 +212,14 @@ fn main() {
     spawn_discovery_loop(&config, client.clone(), Arc::clone(&known), Arc::clone(&polling));
 
     // The broker event loop owns this thread for the life of the process.
-    // rumqttc reconnects internally, so an error here is logged, not fatal.
-    for notification in connection.iter() {
-        match notification {
+    // rumqttc reconnects internally; `broker_backoff::drain` paces those
+    // reconnects (a refusal backs off and is said once, not every millisecond)
+    // and hands every successful event to the closure below.
+    broker_backoff::drain(
+        "cast-agent",
+        connection.iter(),
+        |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
+        |notification| match notification {
             // Subscribe on every CONNACK, not once at startup. rumqttc
             // reconnects on its own, and a clean session starts with no
             // subscriptions — so a subscription made only at startup is lost
@@ -180,24 +227,26 @@ fn main() {
             // agent goes on publishing state while silently ignoring every
             // command. That failure is invisible: nothing errors, commands
             // just stop working.
-            Ok(Event::Incoming(Packet::ConnAck(_))) => {
+            Event::Incoming(Packet::ConnAck(_)) => {
                 match client.subscribe(command_topic.clone(), QoS::AtLeastOnce) {
                     Ok(()) => println!("   🔗 [CAST] subscribed {command_topic}"),
                     Err(e) => eprintln!("   ❌ [CAST] could not subscribe: {e}"),
                 }
-                // Clear the will we may have left behind on a previous run.
-                let _ = client.publish(AGENT_ONLINE_TOPIC, QoS::AtLeastOnce, true, "true");
+                // Overwrite the will we may have left behind on a previous run.
+                for (topic, payload, retain) in &state_publications {
+                    let _ = client.publish(topic.clone(), QoS::AtLeastOnce, *retain, payload.clone());
+                }
             }
-            Ok(Event::Incoming(Packet::Publish(publish))) => {
+            Event::Incoming(Packet::Publish(publish)) => {
                 let Some((segment, verb)) = parse_command_topic(&publish.topic) else {
-                    continue;
+                    return;
                 };
                 let payload = String::from_utf8_lossy(&publish.payload).to_string();
                 let command = match parse_command(verb, &payload) {
                     Ok(c) => c,
                     Err(msg) => {
                         eprintln!("   ⚠️  [CAST] {}: {msg}", publish.topic);
-                        continue;
+                        return;
                     }
                 };
                 let Some(endpoint) = known
@@ -211,7 +260,7 @@ fn main() {
                     })
                 else {
                     eprintln!("   ⚠️  [CAST] command for unknown device {segment:?}");
-                    continue;
+                    return;
                 };
                 // Off this thread: a Cast round trip must not stall the broker
                 // loop, and a wedged device must not stall every other command.
@@ -222,10 +271,9 @@ fn main() {
                     run_command(&client, &segment, &endpoint, command, chime_url.as_deref());
                 });
             }
-            Err(e) => eprintln!("   ⚠️  [CAST] broker: {e}"),
             _ => {}
-        }
-    }
+        },
+    );
 }
 
 /// Re-browse on a cycle and start a poller for anything new.
@@ -511,9 +559,17 @@ fn run_command(
 
 fn parse_args() -> Result<Config, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The broker comes from the environment every plugin container is given
+    // (MQTT_HOST / MQTT_PORT); a flag below overrides it. No literal host.
     let mut config = Config {
-        mqtt_host: "127.0.0.1".to_string(),
-        mqtt_port: 1883,
+        mqtt_host: std::env::var("MQTT_HOST").unwrap_or_default().trim().to_string(),
+        mqtt_port: match std::env::var("MQTT_PORT") {
+            Ok(p) if !p.trim().is_empty() => p
+                .trim()
+                .parse()
+                .map_err(|_| format!("MQTT_PORT = {p:?} is not a port number"))?,
+            _ => MQTT_DEFAULT_PORT,
+        },
         interval: Duration::from_secs(5),
         rediscover: Duration::from_secs(60),
         source: Source::Mdns,
@@ -570,6 +626,9 @@ fn parse_args() -> Result<Config, String> {
             other => return Err(format!("unknown argument {other:?}")),
         }
         i += 2;
+    }
+    if config.mqtt_host.is_empty() {
+        return Err("no broker: set MQTT_HOST or pass --mqtt-host".to_string());
     }
     Ok(config)
 }
