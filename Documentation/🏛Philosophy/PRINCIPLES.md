@@ -21,6 +21,6 @@ The rules this plugin keeps, each pointed at the code that keeps it. Ecosystem r
 
 ## Where the code falls short
 
-- **The topic tree is keyed on the friendly name** (`…/Device/<category>/<fn>/…`), which a person can rename in the Google Home app; a rename moves every topic and console binding. Presence is keyed on the UUID; the tree is not (owner decision — every Cast console addresses the friendly-name key).
+- **The topic tree is keyed on the friendly name** (`…/Device/<category>/<fn>/…`), which a person can rename in the Google Home app; a rename moves every topic and console binding. Presence is keyed on the UUID; the tree is not (owner decision, confirmed 2026-10-30: kept, because every Cast console addresses the friendly-name key).
 - **The TLS layer does not verify the device.** Cast devices present self-signed certificates, so `DeviceCertUnverifiable` accepts any (`src/cast_v2.rs:201`).
 - **One tick for two agents.** Browse and control both call `apk_plugin_runner::tick()` each pass, but the runner keeps one process-wide clock (`LAST_TICK` in `DISCOVERY.Engine/SRC/RUNNER/src/lib.rs`), so one agent wedged while the other keeps ticking is not caught by the stall watchdog.
