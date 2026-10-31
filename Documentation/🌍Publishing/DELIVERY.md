@@ -33,6 +33,13 @@ cargo test -p apkaudio-chromecast
 - No registry: the image is built on each bench.
 - Control against real devices (and `Chime` audibly ringing) is checked by hand.
 
+## Delivered 2026-10-31: portable file names (no `:` `|` or case twins)
+
+- The monorepo now checks out on Windows and macOS: no tracked name holds `<>:"|?*`, a trailing dot or space, a device name or a case-only twin. Colon folders became dot folders (the POD.x convention).
+- Renamed: `SRC/Discovery:ChromeCast` → `SRC/Discovery.ChromeCast`; `.gitignore` and docs follow, and DISCOVERY.Engine's `SRC/members/PLUGIN.CHROMECAST` link points at the new folder.
+- Verified: `cargo check -p apkaudio-chromecast` in the DISCOVERY.Engine workspace.
+- Reaching a running node needs `up-stack.sh DISCOVERY.Engine` (the image still carries the old names until rebuilt).
+
 ## Delivered from the 2026-10-30 audit
 
 Part of the shared plugin image (`apk-plugins:local`, container `Plugin-CHROMECAST`).
