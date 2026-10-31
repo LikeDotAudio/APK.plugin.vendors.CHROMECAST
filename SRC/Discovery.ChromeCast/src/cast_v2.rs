@@ -676,6 +676,18 @@ impl CastSession {
         content_type: &str,
         stream_type: &str,
     ) -> std::io::Result<bool> {
+        self.load_titled(content_id, content_type, stream_type, None)
+    }
+
+    /// [`load`](Self::load) with a title the receiver shows on a screen while
+    /// it plays — an announcement's own words on the TV it is spoken on.
+    pub fn load_titled(
+        &mut self,
+        content_id: &str,
+        content_type: &str,
+        stream_type: &str,
+        title: Option<&str>,
+    ) -> std::io::Result<bool> {
         // A transport id that belongs to some other app (YouTube, Spotify) is
         // the one place a LOAD must never go: that app ignores it, and the
         // operator sees a press that did nothing. So unless the Default Media
@@ -709,9 +721,60 @@ impl CastSession {
         self.send(CastMessage::json(
             &destination,
             NS_MEDIA,
-            load_payload(id, content_id, content_type, stream_type),
+            load_payload_titled(id, content_id, content_type, stream_type, title),
         ))?;
         Ok(true)
+    }
+
+    /// Speak an announcement: like [`chime`](Self::chime) — the level is
+    /// borrowed and put back — but the wait is the SOUND's, not a fixed one: it
+    /// ends when the receiver reports the media finished (PLAYING, then IDLE),
+    /// or at `max`, whichever is first. `title` is shown on a screen.
+    ///
+    /// Interrupts whatever the device was playing, and nothing can resume it:
+    /// a sender cannot restart another sender's session.
+    pub fn announce(
+        &mut self,
+        speech_url: &str,
+        title: &str,
+        level: f64,
+        max: Duration,
+    ) -> std::io::Result<Chime> {
+        let ring_at = level.clamp(0.0, 1.0);
+        self.request_status()?;
+        self.attend_until(std::time::Instant::now() + STATUS_GRACE)?;
+        let found_level = self.volume;
+        let found_muted = self.muted;
+        if found_muted == Some(true) {
+            self.set_muted(false)?;
+        }
+        self.set_volume(ring_at)?;
+
+        let played = self.load_titled(speech_url, "audio/mpeg", STREAM_BUFFERED, Some(title))?;
+        if played {
+            let deadline = std::time::Instant::now() + max;
+            let mut heard_playing = false;
+            while std::time::Instant::now() < deadline {
+                match self.read_within(Duration::from_millis(500))? {
+                    Some(message) => self.handle(&message)?,
+                    None => self.ping()?,
+                }
+                match self.media.player_state.as_deref() {
+                    Some("PLAYING") | Some("BUFFERING") => heard_playing = true,
+                    Some("IDLE") | None if heard_playing => break,
+                    _ => {}
+                }
+            }
+            self.attend_until(std::time::Instant::now() + CHIME_TAIL)?;
+        }
+
+        if let Some(found) = found_level {
+            self.set_volume(found)?;
+        }
+        if found_muted == Some(true) {
+            self.set_muted(true)?;
+        }
+        Ok(Chime { rang_at: ring_at, found_level, found_muted, played })
     }
 
     /// Step 1 of a YouTube link: get YouTube's receiver running and ask it for
@@ -990,8 +1053,23 @@ pub fn load_payload(
     content_type: &str,
     stream_type: &str,
 ) -> String {
+    load_payload_titled(request_id, content_id, content_type, stream_type, None)
+}
+
+/// [`load_payload`] with Cast's generic metadata (`metadataType` 0) carrying a
+/// title, which a receiver with a screen draws while the media plays.
+pub fn load_payload_titled(
+    request_id: i64,
+    content_id: &str,
+    content_type: &str,
+    stream_type: &str,
+    title: Option<&str>,
+) -> String {
+    let metadata = title
+        .map(|t| format!(r#","metadata":{{"metadataType":0,"title":"{}"}}"#, escaped(t)))
+        .unwrap_or_default();
     format!(
-        r#"{{"type":"LOAD","requestId":{request_id},"autoplay":true,"currentTime":0,"media":{{"contentId":"{}","contentType":"{}","streamType":"{}"}}}}"#,
+        r#"{{"type":"LOAD","requestId":{request_id},"autoplay":true,"currentTime":0,"media":{{"contentId":"{}","contentType":"{}","streamType":"{}"{metadata}}}}}"#,
         escaped(content_id),
         escaped(content_type),
         escaped(stream_type),
@@ -1059,6 +1137,13 @@ mod tests {
         assert_eq!(guess_content_type("https://host/BigBuckBunny.mp4"), "video/mp4");
         assert_eq!(guess_content_type("https://host/live/index.m3u8?t=1"), "application/x-mpegURL");
         assert_eq!(guess_content_type("https://host/still.JPG"), "image/jpeg");
+    }
+
+    #[test]
+    fn an_announcement_carries_its_words_as_the_title() {
+        let p = load_payload_titled(3, "http://t/s.mp3", "audio/mpeg", "BUFFERED", Some(r#"Dinner "now""#));
+        assert!(p.contains(r#""metadata":{"metadataType":0,"title":"Dinner \"now\""}"#), "{p}");
+        assert!(!load_payload(3, "http://t/s.mp3", "audio/mpeg", "BUFFERED").contains("metadata"));
     }
 
     #[test]

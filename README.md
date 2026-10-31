@@ -81,6 +81,7 @@ The control agent subscribes to `APK.audio/System/Protocols/chromecast/Device/#`
 | `Cast` (text: a link) | **one gesture.** A YouTube / YouTube Music link (watch, `youtu.be`, shorts, live, embed, `music.youtube.com`, `list=` playlists or a bare 11-character id) launches YouTube's receiver (`233637DE`), reads its `screenId` on `urn:x-cast:com.google.youtube.mdx`, and plays it through YouTube's lounge (`src/youtube.rs`: lounge token → bind → `setPlaylist`, HTTPS from this host to youtube.com). Anything else is a `LOAD` on the Default Media Receiver, as `MediaUrl` + `Load` |
 | `ContentType` (text) | remembered MIME type for the next `Load` / `Cast`; empty = guess from the URL (audio, video, HLS `m3u8`, DASH `mpd`, images) |
 | `Status` | opens a session if none is open and asks the receiver and the running app for status |
+| `Announce` (text) | speaks the text: `tts_url` from `config.ini` (`{text}`, `{lang}` filled in; default Google Translate TTS, swap for a local TTS server to stay on the LAN) is `LOAD`ed at `announce_level` with the words as the title (a screen shows them), the wait ends when the receiver reports the speech finished (cap `announce_max_s`), and the volume is put back. Each device announces on its own thread, so many speak at once; interrupts whatever was playing |
 | `AppId` (text) | remembered for the next `Launch`; default `CC1AD845` (Default Media Receiver) |
 | `MediaUrl` (text) | remembered for the next `Load` or `Chime` |
 | `Launch` / `Quit` | receiver `LAUNCH` the remembered app / `STOP` it |

@@ -100,10 +100,83 @@ type Sessions = Arc<Mutex<HashMap<String, CastSession>>>;
 /// Every `Control/<Verb>` this agent obeys — the match in `send` plus the
 /// ones it remembers or runs itself (`AppId`, `MediaUrl`, `ContentType`,
 /// `Chime`). The panel test in `lib.rs` holds every console button to this list.
-pub(crate) const CONTROL_VERBS: [&str; 17] = [
+pub(crate) const CONTROL_VERBS: [&str; 18] = [
     "Volume", "Mute", "Play", "Pause", "Stop", "Next", "Previous", "Seek", "Load", "Launch", "Quit",
-    "AppId", "MediaUrl", "ContentType", "Chime", "Status", "Cast",
+    "AppId", "MediaUrl", "ContentType", "Chime", "Status", "Cast", "Announce",
 ];
+
+/// How an announcement is spoken — `[chromecast]` in config.ini, read once.
+///
+/// The speech is a URL the DEVICE fetches: `tts_url` with `{text}` and `{lang}`
+/// filled in (percent-encoded). The default is Google Translate's TTS link,
+/// which needs nothing on this bench but is unofficial and needs the device to
+/// reach the internet; point it at a local TTS server (Piper behind HTTP, say)
+/// to keep announcements on the LAN. Nothing about it is in code.
+#[derive(Clone, Debug)]
+pub(crate) struct AnnounceConfig {
+    pub tts_url: String,
+    pub lang: String,
+    pub max_chars: usize,
+    /// 0.0–1.0, borrowed and restored like a chime's.
+    pub level: f64,
+    pub max_wait: Duration,
+}
+
+impl AnnounceConfig {
+    pub(crate) fn from_ini(text: &str) -> Self {
+        let cfg = apk_plugin_runner::ini_to_json(text);
+        let section = cfg.as_object().and_then(|o| {
+            o.iter().find(|(name, _)| name.eq_ignore_ascii_case("chromecast")).map(|(_, v)| v.clone())
+        });
+        let get = |key: &str| {
+            section
+                .as_ref()
+                .and_then(|s| s.get(key))
+                .and_then(|v| v.as_str())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        Self {
+            tts_url: get("tts_url").unwrap_or_default(),
+            lang: get("tts_lang").unwrap_or_else(|| "en".to_string()),
+            max_chars: get("tts_max_chars").and_then(|v| v.parse().ok()).unwrap_or(200),
+            level: get("announce_level")
+                .and_then(|v| v.parse::<f64>().ok())
+                .map(|v| (v / 100.0).clamp(0.0, 1.0))
+                .unwrap_or(crate::cast_v2::DEFAULT_CHIME_LEVEL),
+            max_wait: Duration::from_secs(get("announce_max_s").and_then(|v| v.parse().ok()).unwrap_or(30)),
+        }
+    }
+
+    /// The speech URL for `text`, or why there is none.
+    pub(crate) fn speech_url(&self, text: &str) -> Result<String, String> {
+        let text = text.trim();
+        if self.tts_url.is_empty() {
+            return Err("no tts_url in config.ini [chromecast]".to_string());
+        }
+        if text.chars().count() > self.max_chars {
+            return Err(format!("{} characters; the speech service takes {}", text.chars().count(), self.max_chars));
+        }
+        Ok(self.tts_url.replace("{lang}", &percent_encode(&self.lang)).replace("{text}", &percent_encode(text)))
+    }
+}
+
+/// RFC 3986 percent-encoding of everything but the unreserved set.
+fn percent_encode(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() * 3);
+    for b in raw.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn announce_config() -> &'static AnnounceConfig {
+    static CONFIG: std::sync::OnceLock<AnnounceConfig> = std::sync::OnceLock::new();
+    CONFIG.get_or_init(|| AnnounceConfig::from_ini(include_str!("../config.ini")))
+}
 
 /// What an OPEN session says about its device, beside the discovery fields:
 /// `…/Device/<category>/<name>/<leaf>`. Not retained, restated on every
@@ -389,8 +462,37 @@ fn extract_value(payload: &str) -> Option<String> {
     let rest = payload[at..].trim_start();
     let rest = rest.strip_prefix(':')?.trim_start();
     if let Some(quoted) = rest.strip_prefix('"') {
-        let end = quoted.find('"')?;
-        return Some(quoted[..end].to_string());
+        // A JSON string, escapes and all — an announcement or a URL can carry
+        // a quote, and stopping at the first `"` would cut it there.
+        let mut out = String::new();
+        let mut chars = quoted.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => return Some(out),
+                '\\' => match chars.next()? {
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    'r' => out.push('\r'),
+                    'b' | 'f' => {}
+                    'u' => {
+                        let hex: String = chars.by_ref().take(4).collect();
+                        let code = u32::from_str_radix(&hex, 16).ok()?;
+                        // A surrogate pair (an emoji) arrives as two escapes.
+                        if (0xD800..0xDC00).contains(&code) {
+                            let rest: String = chars.by_ref().take(6).collect();
+                            let low = rest.strip_prefix("\\u").and_then(|h| u32::from_str_radix(h, 16).ok())?;
+                            let joined = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                            out.push(char::from_u32(joined)?);
+                        } else {
+                            out.push(char::from_u32(code)?);
+                        }
+                    }
+                    other => out.push(other),
+                },
+                c => out.push(c),
+            }
+        }
+        return None;
     }
     let end = rest
         .find(|c: char| c == ',' || c == '}' )
@@ -442,7 +544,7 @@ fn handle_control(
         if retained || value.number.is_none() {
             return;
         }
-    } else if verb == "Cast" {
+    } else if verb == "Cast" || verb == "Announce" {
         if retained || value.text.trim().is_empty() {
             return;
         }
@@ -516,6 +618,36 @@ fn handle_control(
             }
             Err(e) => println!("⚠️  [CAST-CTL] {device} Chime failed: {e} — dropping the session"),
         }
+        return;
+    }
+
+    // An announcement holds its device for as long as it speaks — seconds —
+    // and is usually sent to several speakers at once. On this thread they
+    // would speak one after another; each is taken out of the map and spoken
+    // on its own thread, and put back when done.
+    if verb == "Announce" {
+        let text = value.text.trim().to_string();
+        let config = announce_config().clone();
+        let url = match config.speech_url(&text) {
+            Ok(url) => url,
+            Err(why) => {
+                println!("⚠️  [CAST-CTL] {device} Announce refused: {why}");
+                return;
+            }
+        };
+        let Some(mut session) = open.remove(device) else { return };
+        drop(open);
+        let sessions = Arc::clone(sessions);
+        let device = device.to_string();
+        std::thread::spawn(move || {
+            match session.announce(&url, &text, config.level, config.max_wait) {
+                Ok(rung) => {
+                    println!("📢 [CAST-CTL] {device} announced at {:.2} (found {:?}): {text:?}", rung.rang_at, rung.found_level);
+                    sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(device, session);
+                }
+                Err(e) => println!("⚠️  [CAST-CTL] {device} Announce failed: {e} — dropping the session"),
+            }
+        });
         return;
     }
 
@@ -816,5 +948,28 @@ mod tests {
         assert_eq!(v.number, Some(0.0));
         assert!(!v.truthy);
         assert!(CONTROL_VERBS.contains(&"Seek"));
+    }
+
+    #[test]
+    fn an_escaped_quote_does_not_cut_the_value_short() {
+        let v = Value::parse(r#"{"value":"Dinner \"now\", please \u00e9 \ud83c\udf55","by":"x"}"#);
+        assert_eq!(v.text, "Dinner \"now\", please é 🍕");
+    }
+
+    #[test]
+    fn the_speech_url_is_the_template_filled_and_encoded() {
+        let cfg = AnnounceConfig::from_ini(
+            "[chromecast]\ntts_url = https://tts/x?tl={lang}&q={text}\ntts_lang = fr\ntts_max_chars = 10\nannounce_level = 50\n",
+        );
+        assert_eq!(cfg.speech_url("à table").unwrap(), "https://tts/x?tl=fr&q=%C3%A0%20table");
+        assert!(cfg.speech_url("far too long a sentence").is_err());
+        assert_eq!(cfg.level, 0.5);
+        assert!(AnnounceConfig::from_ini("[chromecast]\n").speech_url("hi").is_err(), "no template, no speech");
+    }
+
+    #[test]
+    fn the_shipped_config_can_speak() {
+        let cfg = announce_config();
+        assert!(cfg.speech_url("Dinner is ready").unwrap().starts_with("https://"));
     }
 }
