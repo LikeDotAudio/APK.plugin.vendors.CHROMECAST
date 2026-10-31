@@ -35,3 +35,5 @@ Score key: 3 meets the standard · 2 minor gaps · 1 significant gaps · 0 absen
 3. **Good — self-description.** Container labels (`audio.apk.purpose*`, `audio.apk.endpoint.1`) describe the plugin to DockTor without a list; the bus self-description at `incoming/api` is provided by the runner.
 
 Findings 3–6 of the 2026-10-30 audit (two Cast V2 stacks, two browsers/roots, compose coupling, CI pin) are delivered or recorded as kept by design — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md).
+
+**Needs owner:** repin `apkaudio-maclookup` from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` once the owner pushes LIB.MAC_LOOKUP and publishes that tag (W03 handoff). Workspace builds already get the new cache and `Mac` through the engine `[patch]`; only a standalone build waits on the tag.
