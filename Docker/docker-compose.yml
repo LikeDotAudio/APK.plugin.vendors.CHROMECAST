@@ -35,5 +35,18 @@ services:
       audio.apk.purpose.what: "apk-chromecast: finds Chromecasts on the LAN and controls them -- browse and control in one process -- publishing to the broker only."
       audio.apk.purpose.why: "Same single-publisher reason as AppleTV. Without it the Chromecasts in the room are absent from the bus."
       audio.apk.endpoint.1: "copy tcp://127.0.0.1:8009 Cast V2 TLS socket"
+      audio.apk.endpoint.2: "copy http://127.0.0.1:8140/media/ Files dropped on the Cast manager, read only, for Cast devices to fetch"
     command: ["apk-chromecast"]
     profiles: [vendors]
+    volumes:
+      # THE ONE WRITABLE PLACE: files dropped on the Cast manager, served
+      # read-only on media_port (config.ini) for a television to fetch. The
+      # deliberate exception to the no-port rule, like PLUGIN.AES67 (src/media.rs).
+      - type: volume
+        source: chromecast-media
+        target: /var/lib/apkaudio/chromecast
+
+volumes:
+  # THIS PLUGIN'S OWN VOLUME — the shared ones come from the include above.
+  chromecast-media:
+    name: apk-audio-chromecast-media

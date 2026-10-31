@@ -2,6 +2,9 @@
 // MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
 //! `apk-chromecast` — Chromecast browse AND control, one process for the same reason as AppleTV (PLAN-3316.01).
 //!
+//! `run_media_agent` takes files dropped on the Cast manager over the bus and
+//! serves them read-only on `media_port` for a device to fetch (src/media.rs).
+//!
 //! `panels = [chromecast]` (PLAN-3413.01): the runner compiles in
 //! `gui/manifest.json` + `gui/chromecast/chromecast.json` and presents every
 //! Cast device this plugin publishes as its own panel, retained at
@@ -11,6 +14,6 @@
 apk_plugin_runner::main!(
     token = "chromecast",
     lib = apkaudio_chromecast,
-    run = [run_browse_agent, run_control_agent],
+    run = [run_browse_agent, run_control_agent, run_media_agent],
     panels = [chromecast],
 );

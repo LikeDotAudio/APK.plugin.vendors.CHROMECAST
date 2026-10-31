@@ -32,6 +32,23 @@ for `prost` (no `protoc`), `rustls` with `ring`, the connection / heartbeat /
 receiver / media namespaces. Cast devices present self-signed certificates, so
 the TLS layer does not verify them (`DeviceCertUnverifiable`).
 
+## Files dropped on the Cast manager (`src/media.rs`)
+
+A Cast device plays a URL by fetching it, and nothing else on the bench serves
+the LAN, so this plugin does — the deliberate exception to the no-port rule,
+like PLUGIN.AES67's :8130 (owner's choice, 2026-10-31).
+
+* **In, over the bus:** the browser publishes the bytes to
+  `…/chromecast/Media/Upload/<id>.<ext>` (QoS 1, never retained; not a bridged
+  topic). The media agent answers `…/Media/Stored/<id>.<ext>` (`{"bytes":n}`)
+  or `…/Media/Refused/<id>.<ext>` (`{"reason":…}`).
+* **Out, read only:** `GET`/`HEAD http://<host>:8140/media/<id>.<ext>` with byte
+  ranges; no listing, no other path, no write method.
+* **Cast it:** `Control/Cast` = `apkmedia:<id>.<ext>`; the control agent turns
+  it into a URL on this host's address toward that device.
+* **Bounds** (`config.ini`): `media_max_mb` (50) per file, the newest
+  `media_keep` (40) kept. Stored on the `apk-audio-chromecast-media` volume.
+
 ## What it publishes
 
 | Topic | Kept? | Written by |

@@ -733,7 +733,24 @@ fn handle_control(
         // Not YouTube (that returned above): a media URL, loaded as `Load`
         // would, with the ContentType override if one is set.
         "Cast" => {
-            let url = value.text.trim();
+            // A file dropped on the manager: `apkmedia:<id>.<ext>`, served by
+            // this plugin's media agent, addressed from this host's side of the
+            // route to THIS device (src/media.rs).
+            let resolved;
+            let url = if value.text.trim().starts_with(crate::media::SCHEME) {
+                match crate::media::url_for(&value.text, &endpoint.address) {
+                    Some(u) => {
+                        resolved = u;
+                        resolved.as_str()
+                    }
+                    None => {
+                        println!("⚠️  [CAST-CTL] {device}: {} is not a stored file — dropped", value.text.trim());
+                        return;
+                    }
+                }
+            } else {
+                value.text.trim()
+            };
             let kind = if content_type.is_empty() {
                 crate::cast_v2::guess_content_type(url)
             } else {

@@ -80,8 +80,10 @@
 pub mod cast_v2;
 pub mod control;
 pub mod youtube;
+pub mod media;
 
 pub use control::run_control_agent;
+pub use media::run_media_agent;
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use apkaudio_contracts::device_publish::Sighting;
@@ -93,7 +95,7 @@ use apkaudio_contracts::topics::{self, sanitize_segment};
 const CAST_SERVICE: &str = "_googlecast._tcp.local.";
 
 /// The protocol segment this agent files itself under.
-const PROTO: &str = "chromecast";
+pub(crate) const PROTO: &str = "chromecast";
 
 /// `APK.audio/System/Protocols/chromecast/Device` — the root the browse half
 /// publishes under and the control half subscribes to.
