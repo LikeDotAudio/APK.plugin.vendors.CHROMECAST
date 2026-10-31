@@ -10,20 +10,16 @@
 //! a panel writes to a topic, and the agent that owns the hardware is the only
 //! thing that knows what the hardware speaks.
 //!
-//! # This module owns Cast control, and `apkaudio-google-cast` does not
+//! # This module owns Cast control
 //!
-//! `SRC/Chromecast` (crate `apkaudio-google-cast`) speaks Cast over the
-//! `rust_cast` library on a
-//! second topic tree, `APK.audio/System/Vendors/Google/Chromecast/<Device>/cmd/
-//! <verb>`. It is research: no launcher in the repository starts its
-//! `cast-agent`, and nothing but that binary reads or writes that tree. The
-//! consoles publish here, `apk-chromecast` runs this, and the contract
-//! declares this root — so a verb a console needs is added HERE. PLAN-661.01
-//! carries the measurement and the crate header carries the ruling. `LOAD` and
-//! `chime` were the last two verbs the research crate had and this one did not;
-//! PLAN-1043.01 ported them onto [`crate::cast_v2`], so the `MediaUrl` field
-//! and the `Load` and `Chime` presses below are served from here like every
-//! other verb, and nothing a console needs is left over there.
+//! The retired research crate `apkaudio-google-cast` (`SRC/Chromecast`, gone
+//! from the tree 2026-10-30, restorable from `ce90ef8`) spoke Cast over the
+//! `rust_cast` library on a second topic tree no console used. The consoles
+//! publish here, `apk-chromecast` runs this, and the contract declares this
+//! root — so a verb a console needs is added HERE. PLAN-661.01 carries the
+//! measurement and the crate header carries the ruling. `LOAD` and `chime`
+//! were the last two verbs the research crate had and this one did not;
+//! PLAN-1043.01 ported them onto [`crate::cast_v2`].
 //!
 //! # Where the address comes from
 //!
@@ -92,15 +88,22 @@ struct Book {
 /// volume fader being dragged sends a great many of them.
 type Sessions = Arc<Mutex<HashMap<String, CastSession>>>;
 
+/// Every `Control/<Verb>` this agent obeys — the match in `send` plus the
+/// three it remembers or runs itself (`AppId`, `MediaUrl`, `Chime`). The panel
+/// test in `lib.rs` holds every console button to this list.
+pub(crate) const CONTROL_VERBS: [&str; 13] = [
+    "Volume", "Mute", "Play", "Pause", "Stop", "Next", "Previous", "Load", "Launch", "Quit", "AppId", "MediaUrl", "Chime",
+];
+
 /// Blocking control loop — run this on a dedicated thread.
 pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
-    let mut opts =
-        rumqttc::MqttOptions::new("apkaudio-chromecast-control", mqtt_host, mqtt_port);
-    opts.set_keep_alive(Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        opts.set_credentials(username, password);
-    }
-    let (client, mut connection) = rumqttc::Client::new(opts, 64);
+    // The runner's session (unique client id per node and process, credentials,
+    // keep-alive). The connection is read here, not drained, because this
+    // agent acts on what arrives; the pacing below is the same backoff.
+    let (client, mut connection) = apk_plugin_runner::session::Session::new("chromecast", "control")
+        .to(mqtt_host, mqtt_port)
+        .capacity(64)
+        .connect();
 
     // Derived from the contract, not typed. The browse half publishes under the
     // same `crate::device_root()`, which is what makes "the controller listens
@@ -158,7 +161,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
         // round; a command handler that never returns is a stall.
         apk_plugin_runner::tick();
         let Some(event) = apkaudio_contracts::broker_backoff::step(
-            "chromecast-control", &mut backoff, event, |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_))) else {
+            "chromecast:control", &mut backoff, event, apk_plugin_runner::session::is_refusal) else {
             continue;
         };
         let rumqttc::Event::Incoming(rumqttc::Packet::Publish(publish)) = event else {
@@ -372,6 +375,12 @@ fn handle_control(
     book: &Arc<Mutex<Book>>,
     sessions: &Sessions,
 ) {
+    // A verb this agent has no Cast command for is said once and dropped
+    // before any session is opened for it.
+    if !CONTROL_VERBS.contains(&verb) {
+        println!("⚠️  [CAST-CTL] {device}: no Cast command for '{verb}'");
+        return;
+    }
     // A text field is not a command. Remember it and wait for the press that
     // uses it — LAUNCH for an app id, Load or Chime for a media URL.
     if verb == "AppId" {

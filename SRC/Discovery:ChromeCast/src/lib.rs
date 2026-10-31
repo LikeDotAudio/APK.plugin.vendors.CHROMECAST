@@ -34,36 +34,36 @@
 //! capabilities, status. That is the difference between "42 services found" and
 //! "a Nest Mini in the garage that is audio-out only and currently idle".
 //!
-//! # THERE IS A SECOND CHROMECAST IMPLEMENTATION, AND THIS CRATE OWNS CONTROL
+//! # ONE CAST V2 IMPLEMENTATION, AND THIS CRATE OWNS CONTROL
 //!
-//! `SRC/Chromecast` in this repository (crate `apkaudio-google-cast`) is the
-//! other one, built on `rust_cast`, and it is research.
+//! There used to be a second one: `SRC/Chromecast` (crate
+//! `apkaudio-google-cast`), built on `rust_cast`, with its own `_googlecast`
+//! browser, its own rumqttc sessions and a hand-typed second topic tree
+//! (`APK.audio/System/Vendors/Google/Chromecast/…`) that nothing but its own
+//! never-launched `cast-agent` read or wrote. It was retired on 2026-10-30
+//! (architecture audit, "two Cast V2 stacks") — REVERSIBLY: it is whole in this
+//! repository's history at `ce90ef8`, and
+//! `git checkout ce90ef8 -- SRC/Chromecast` puts it back.
 //! **This crate is the owner of Cast control, and the ruling is PLAN-661.01's.**
 //! It was taken on measurement, not preference:
 //!
 //! - `src/bin/apk-chromecast.rs` runs this crate's two agents under
 //!   `apk-plugin-runner` as the container `Plugin-CHROMECAST` (PLAN-3316.01).
-//!   Nothing anywhere launches `cast-agent`; that binary has no caller.
 //! - This crate is a member of the plugin workspace
-//!   (`PODS/POD.THICK/DISCOVERY.Engine/SRC/Cargo.toml`); the other crate
-//!   (`SRC/Chromecast`, `apkaudio-google-cast`) is its own workspace island.
+//!   (`PODS/POD.THICK/DISCOVERY.Engine/SRC/Cargo.toml`).
 //! - The device consoles publish onto
 //!   `…/Device/<category>/<device>/Control/<Verb>`, which [`control`] serves.
-//!   **Nothing in this repository publishes or subscribes to
-//!   `APK.audio/System/Vendors/Google/Chromecast/…` except that crate's own
-//!   never-launched agent — the tree has no second subscriber, it has a first
-//!   one and an orphan.**
 //! - `System/Protocols/{proto}/…` is the root the CONTRACT declares
-//!   (`contracts/src/topics/tree.ts:369`, and `topics::protocols` here). The
+//!   (`contracts/src/topics/tree.ts`, and `topics::protocols` here). The
 //!   word `Vendors` appears nowhere in `contracts/src/`.
 //!
 //! So a verb belongs here — and as of PLAN-1043.01 every verb is. `LOAD` and
 //! `chime` were the two this crate was missing; they are now
 //! [`cast_v2::CastSession::load`] and [`cast_v2::CastSession::chime`], written
 //! onto this crate's own hand-rolled Cast V2 path rather than moved across,
-//! because the `rust_cast` dependency the research crate carries is exactly what
+//! because the `rust_cast` dependency the research crate carried is exactly what
 //! this one does not have and must not take on. [`control`] already had the
-//! `Quit` the other crate lacks, so the receiver a `LOAD` opens here can be
+//! `Quit` the other crate lacked, so the receiver a `LOAD` opens here can be
 //! closed — which is the asymmetry the ruling removes on its own.
 //!
 //! PLAN-658.01 and PLAN-659.01 were named here as holding the port. Neither did
@@ -129,20 +129,13 @@ fn group_root() -> String {
 /// value — between mDNS events it is the only reason a device is on the bus.
 const RESTATE: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Every publish this agent makes: at most once, never retained, never stored.
-///
-/// The one combination MQTT offers that the broker neither stores on the topic,
-/// nor queues for an absent subscriber, nor writes to its persistence file.
-fn say(mqtt_client: &rumqttc::Client, topic: impl Into<String>, payload: impl Into<Vec<u8>>) {
-    let _ = mqtt_client.publish(topic.into(), rumqttc::QoS::AtMostOnce, false, payload.into());
-}
-
-/// Say every known field again, from values already in hand.
-fn restate(mqtt_client: &rumqttc::Client, published: &std::collections::HashMap<String, String>) {
-    for (topic, value) in published {
-        say(mqtt_client, topic.clone(), value.clone().into_bytes());
-    }
-}
+// Every publish this agent makes is `apk_plugin_runner::unkept::say` — at most
+// once, never retained, never stored: the one combination MQTT offers that the
+// broker neither stores on the topic, nor queues for an absent subscriber, nor
+// writes to its persistence file — and `unkept::restate` says every known field
+// again from values in hand. One copy of that policy, the runner's (audit
+// 2026-10-30), instead of this crate's own.
+use apk_plugin_runner::unkept::{restate, say};
 
 /// Attribute keys published per device (unretained, restated every `RESTATE`).
 /// The Discovered-tab builder renders these as columns, so order here is the
@@ -322,21 +315,14 @@ pub(crate) fn endpoint_of(key: &str) -> Option<(String, u16)> {
 /// the Discovered tab reflects what is present rather than everything ever
 /// seen. Hands each endpoint to the control agent through `remember_endpoint`.
 pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
-    let mut opts = rumqttc::MqttOptions::new("apkaudio-chromecast", mqtt_host, mqtt_port);
-    opts.set_keep_alive(std::time::Duration::from_secs(30));
-    if let Some((username, password)) = apkaudio_contracts::broker_auth::credentials() {
-        opts.set_credentials(username, password);
-    }
-    let (mqtt_client, mut connection) = rumqttc::Client::new(opts, 32);
+    // The runner's session: client id unique per node and process (the fixed
+    // `apkaudio-chromecast` had two nodes on one broker evicting each other),
+    // credentials, keep-alive, backoff-paced drain.
+    let mqtt_client = apk_plugin_runner::session::Session::new("chromecast", "browse")
+        .to(mqtt_host, mqtt_port)
+        .capacity(32)
+        .spawn_drained();
     let vendors = apkaudio_maclookup::MacVendors::start();
-    std::thread::spawn(move || {
-        apkaudio_contracts::broker_backoff::drain(
-            "chromecast",
-            connection.iter(),
-            |e| matches!(e, rumqttc::ConnectionError::ConnectionRefused(_)),
-            |_| {},
-        );
-    });
 
     let mdns = match ServiceDaemon::new() {
         Ok(d) => d,
@@ -605,8 +591,9 @@ mod tests {
 
     /// The unkept policy, enforced rather than merely documented.
     ///
-    /// Every publish in this agent goes through `say`, the single place the QoS
-    /// and retain flags are chosen. Most other agents in this tree publish
+    /// Every publish in this agent goes through the runner's `unkept::say` /
+    /// `unkept::restate`, the single place the QoS and retain flags are chosen
+    /// (held there by the runner's own tests). Most other agents in this tree publish
     /// retained at QoS 1, so reaching for the client directly is the natural
     /// thing for a later edit to do — and one such call would put a Cast device announcement
     /// back into the broker's store, where it keeps answering after the thing
@@ -619,21 +606,44 @@ mod tests {
     fn nothing_this_agent_publishes_is_kept() {
         let source = include_str!("lib.rs");
         let call = format!(".{}(", "publish");
-        assert_eq!(
-            source.matches(&call).count(),
-            1,
-            "every publish must go through say(); found a direct client call"
-        );
-
-        let unkept = format!("QoS::At{}Once, false", "Most");
-        assert!(source.contains(&unkept), "say() must publish QoS 0, not retained");
-
-        for kept in [format!("At{}Once", "Least"), format!("Exactly{}", "Once")] {
-            assert!(
-                !source.contains(&kept),
-                "{kept} would queue this agent's messages for absent subscribers"
-            );
+        assert_eq!(source.matches(&call).count(), 0, "every publish must go through unkept::say; found a direct client call");
+        assert!(source.contains(&format!("use apk_plugin_runner::{}::{{restate, say}};", "unkept")));
+        for kept in [format!("At{}Once", "Least"), format!("Exactly{}", "Once"), format!("At{}Once", "Most")] {
+            assert!(!source.contains(&kept), "{kept}: this crate chooses no QoS of its own");
         }
+    }
+
+    /// THE PANEL AGAINST THE ROW (audit 2026-10-30). Every leaf the published
+    /// panel (`gui/chromecast/chromecast.json`) binds is one this agent
+    /// publishes, and every control it writes is a verb the control agent
+    /// obeys — a binding to a leaf nobody says is a blank widget, and a button
+    /// for a verb nobody hears is a press that does nothing.
+    #[test]
+    fn the_panel_binds_only_what_is_published_and_obeyed() {
+        let panel = include_str!("../gui/chromecast/chromecast.json");
+        let bound = |kind: &str| -> std::collections::BTreeSet<String> {
+            let needle = format!("\"{kind}\"");
+            panel
+                .match_indices(&needle)
+                .filter_map(|(at, _)| {
+                    let rest = panel[at + needle.len()..].trim_start().strip_prefix(':')?.trim_start();
+                    let rest = rest.strip_prefix('"')?;
+                    Some(rest[..rest.find('"')?].to_string())
+                })
+                .collect()
+        };
+        let state = bound("device_state");
+        let control = bound("device_control");
+        assert!(!state.is_empty() && !control.is_empty(), "the panel binds something");
+        for leaf in &state {
+            assert!(DEVICE_KEYS.contains(&leaf.as_str()), "panel binds `{leaf}`, which is never published");
+        }
+        for verb in &control {
+            assert!(control::CONTROL_VERBS.contains(&verb.as_str()), "panel writes `{verb}`, which nothing obeys");
+        }
+        // `${model}` in the title is bound from the row too.
+        assert!(!panel.contains("${") || panel.matches("${").count() == panel.matches("${model}").count());
+        assert!(DEVICE_KEYS.contains(&"model"));
     }
 
     #[test]

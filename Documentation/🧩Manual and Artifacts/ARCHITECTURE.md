@@ -18,12 +18,11 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 | File | Role |
 |---|---|
-| `src/lib.rs` | `run_browse_agent`: browses `_googlecast._tcp`, turns TXT keys (`fn`, `md`, `id`, `ve`, `ca`, `rs`) into 15 named fields (`DEVICE_KEYS`), categorises, publishes through `say`, restates every `RESTATE`, reports presence, and hands endpoints to control (`remember_endpoint`). |
+| `src/lib.rs` | `run_browse_agent`: browses `_googlecast._tcp`, turns TXT keys (`fn`, `md`, `id`, `ve`, `ca`, `rs`) into 15 named fields (`DEVICE_KEYS`), categorises, publishes through `apk_plugin_runner::unkept::say` on the runner `Session`, restates every `RESTATE`, reports presence, and hands endpoints to control (`remember_endpoint`). |
 | `src/control.rs` | `run_control_agent`: subscribes `…/Device/#` and `…/Group/#` (ganged `All` Volume/Mute fanned out by `group_members`), keeps the fallback address book plus remembered `AppId`/`MediaUrl`, opens one `CastSession` per device on its first command, pumps every session on a heartbeat thread, maps verbs to Cast messages (`handle_control`). |
 | `src/cast_v2.rs` | Hand-rolled Cast V2: length-prefixed protobuf `CastMessage` over TLS (rustls/ring), connection/heartbeat/receiver/media namespaces, `connect`, `load`, `chime`, `guess_content_type`. |
 | `src/self_test.rs` | Own-depth checks, no socket. |
 | `config.ini`, `gui/` | Module config (compiled in), panel manifest and template. |
-| `../Chromecast/` | The research crate `apkaudio-google-cast` (`cast-menu`, `cast-agent`), its own workspace; built and run by nothing. |
 
 ## Data flow
 
@@ -37,4 +36,4 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 ## Tests
 
-`cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-chromecast` — 23 tests. Checked 2026-10-30: 23 passed. The research crate tests in its own workspace: `cargo test --manifest-path SRC/Chromecast/Cargo.toml`.
+`cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-chromecast` — 27 tests. Checked 2026-10-30: 27 passed (incl. `the_panel_binds_only_what_is_published_and_obeyed`). The `rust_cast` research crate `SRC/Chromecast` was retired 2026-10-30; restore with `git checkout ce90ef8 -- SRC/Chromecast`.

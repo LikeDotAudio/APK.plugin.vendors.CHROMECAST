@@ -6,7 +6,7 @@ Chromecast browse and control, one container.
 |---|---|
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs one binary from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
 | **Container** | `Plugin-CHROMECAST`, compose project `apk-audio`, `network_mode: host` (mDNS needs the LAN) |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.CHROMECAST.git): crate `apkaudio-chromecast` in `SRC/Discovery:ChromeCast`, bin `apk-chromecast` — the one that ships. `SRC/Chromecast` is the research crate beside it (below) |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.CHROMECAST.git): crate `apkaudio-chromecast` in `SRC/Discovery:ChromeCast`, bin `apk-chromecast` — the one Cast V2 implementation. The `rust_cast` research crate that stood beside it is retired (below) |
 | **Profile** | `vendors` |
 | **Talks to** | the broker; mDNS on the LAN (browse only); each Cast device's Cast V2 port (TLS, advertised port, default **8009**) when a console sends a command |
 | **Module token** | `chromecast` — the `[chromecast]` section of `config.ini` |
@@ -116,28 +116,31 @@ Presence (`Discovery/chromecast/{id}`) and the `config.ini` publication stay
 retained: both belong to `apk-plugin-runner`, are shared with every plugin, and
 presence is what says a device has *gone* rather than merely gone quiet.
 
-The test `nothing_this_agent_publishes_is_kept` (`src/lib.rs`) enforces this at
-the source — one publish call in `lib.rs`, and it is `say`.
+Every publish is the runner's `apk_plugin_runner::unkept::say` / `restate`;
+the test `nothing_this_agent_publishes_is_kept` (`src/lib.rs`) holds that
+`lib.rs` makes no publish call of its own and names no QoS. Both agents' broker
+sessions are the runner's `Session` (client ids unique per node and process).
 
-## The research crate — `SRC/Chromecast` (`apkaudio-google-cast`)
+## The retired research crate — `SRC/Chromecast` (`apkaudio-google-cast`)
 
-A second, standalone Cast implementation built on the `rust_cast` library, its
-own Cargo workspace with its own `Cargo.lock`. Bins:
+A second Cast V2 implementation on the `rust_cast` library (bins `cast-menu`,
+`cast-agent`), its own workspace, with its own `_googlecast` browser, its own
+rumqttc sessions and a hand-typed `APK.audio/System/Vendors/Google/Chromecast/…`
+tree. Nothing built it into an image or started it, and nothing read that tree
+but `cast-agent` itself; `apkaudio-chromecast` owns Cast control (PLAN-661.01,
+PLAN-1043.01 ported `Load` and `Chime` across).
 
-* `cast-menu` — an interactive terminal menu (discover, pick, status, volume,
-  mute, play/pause/stop); `--from-mqtt` reads the device list from the
-  discovery tree above, listening one whole restate period (~35 s) since that
-  tree is not retained.
-* `cast-agent` — an MQTT agent publishing retained state under
-  `APK.audio/System/Vendors/Google/Chromecast/<Device>/…`, commands on
-  `…/cmd/<verb>`. Its broker is `MQTT_HOST` / `MQTT_PORT` (no literal
-  default host), its session is paced by `broker_backoff::drain`, and its own
-  liveness is the contract's: `AgentReport` under the token `google_cast` and a
-  last will of `unavailable` on `APK.audio/System/Protocols/google_cast/incoming/state`.
+**Retired 2026-10-30** (architecture audit: one Cast V2 implementation, one
+browser, one topic tree). Reversible: the crate is whole at `ce90ef8`, and
 
-**Nothing builds it into an image or starts it.** `apkaudio-chromecast` owns
-Cast control (PLAN-661.01, PLAN-1043.01 ported `Load` and `Chime` across); the
-`System/Vendors/…` tree has no reader but `cast-agent` itself.
+```sh
+git -C PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST checkout ce90ef8 -- SRC/Chromecast
+```
+
+restores it. What lived only there was research around the `rust_cast` verbs —
+`BoundedStatus`, the reading of a `LOAD` reply that looks like success, and
+`ChimeVerdict` (`src/session/`) — and that is where to look if the
+measurement is wanted again.
 
 ## Configuration — `SRC/Discovery:ChromeCast/config.ini`
 
@@ -179,9 +182,6 @@ Cast devices, nine panels of about 11 KiB, one broker session.
 # the shipping crate (from the workspace root)
 cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-chromecast
 
-# the research crate (its own workspace)
-cd PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/SRC/Chromecast && cargo test
-
 # the container, on its own
 COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/Docker/docker-compose.yml' up -d --build
 ```
@@ -189,7 +189,7 @@ COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.CHROME
 The self test (`src/self_test.rs`, module `chromecast`) checks, without a socket,
 that the self-test topics build, `config.ini` still names the module and a Cast
 message encodes with its length prefix. Last checked 2026-10-30:
-`apkaudio-chromecast` 23 tests passed; `apkaudio-google-cast` 46 + 3 + 1 passed.
+`apkaudio-chromecast` 27 tests passed.
 
 ## Philosophy
 
@@ -213,9 +213,9 @@ What this code actually does, and where it does it.
   ignored — `handle_control`, `src/control.rs`, with a test.
 * **Discovery is not kept; stopping is the retraction.** QoS 0, no retain, a
   30 s restate, one `say` — `src/lib.rs`, enforced by a test.
-* **Own the protocol you ship.** The shipping crate speaks Cast V2 by hand with
-  no `protoc` and no `rust_cast`; the library-based crate stays research —
-  `src/cast_v2.rs`, `Cargo.toml`.
+* **Own the protocol you ship, once.** The shipping crate speaks Cast V2 by hand with
+  no `protoc` and no `rust_cast`; the library-based research crate is retired
+  (restorable from `ce90ef8`) — `src/cast_v2.rs`, `Cargo.toml`.
 * **One plugin, one process, one restart domain** — `src/bin/apk-chromecast.rs`.
 
 ---

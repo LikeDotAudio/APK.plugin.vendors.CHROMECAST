@@ -33,7 +33,7 @@
 //!
 //! # `LOAD` and `chime` live here now
 //!
-//! Both were `apkaudio-google-cast`'s, which is research and has no caller;
+//! Both were `apkaudio-google-cast`'s (the research crate, retired 2026-10-30);
 //! PLAN-1043.01 ported them onto this hand-rolled path rather than moving the
 //! `rust_cast`-backed code across, because this crate does not depend on
 //! `rust_cast` and must not start. What that means in practice is that a `LOAD`
