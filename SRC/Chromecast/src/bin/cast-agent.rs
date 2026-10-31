@@ -93,9 +93,6 @@ use apkaudio_google_cast::mqtt::{
 /// that token's `incoming/state` is the runner's, for `apk-chromecast`.
 const AGENT_TOKEN: &str = "google_cast";
 
-/// The standard MQTT port (IANA 1883), used only when `MQTT_PORT` is unset —
-/// a wire constant, not a guess at where a broker lives.
-const MQTT_DEFAULT_PORT: u16 = 1883;
 use apkaudio_google_cast::session::{
     self, BoundedStatus, CastError, ChimeVerdict, DEFAULT_CHIME_SETTLE, DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_STATUS_CEILING, RestoreOutcome, Session,
@@ -568,7 +565,8 @@ fn parse_args() -> Result<Config, String> {
                 .trim()
                 .parse()
                 .map_err(|_| format!("MQTT_PORT = {p:?} is not a port number"))?,
-            _ => MQTT_DEFAULT_PORT,
+            // The contract's wire constant (IANA 1883), only when MQTT_PORT is unset.
+            _ => apkaudio_contracts::topics::MQTT_DEFAULT_PORT,
         },
         interval: Duration::from_secs(5),
         rediscover: Duration::from_secs(60),
