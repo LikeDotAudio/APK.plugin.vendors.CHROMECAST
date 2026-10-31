@@ -27,6 +27,10 @@ services:
     # WHAT THIS IS, said by the container itself (PLAN-3409.01): DockTor reads
     # these with docker inspect, so its purpose and endpoint panes keep no list.
     labels:
+      # HOW THE DISCOVERY ENGINE RAISES IT (ROAD-3437 step 3A): its launch table
+      # is these two labels, equal to config.ini [chromecast] raise/serves (check.sh raise-labels).
+      audio.apk.raise: "on-sighting"
+      audio.apk.serves: "chromecast"
       audio.apk.purpose: "Chromecast browse and control"
       audio.apk.purpose.what: "apk-chromecast: finds Chromecasts on the LAN and controls them -- browse and control in one process -- publishing to the broker only."
       audio.apk.purpose.why: "Same single-publisher reason as AppleTV. Without it the Chromecasts in the room are absent from the bus."
