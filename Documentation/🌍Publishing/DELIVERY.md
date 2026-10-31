@@ -11,7 +11,7 @@ How it is built, tested and shipped, and where it lands.
 
 ## Test
 
-By hand, before a push, and by `.github/workflows/ci.yml` (`plugin-ci.yml@sdk-v0.5`):
+By hand, before a push, and by `.github/workflows/ci.yml` (`plugin-ci.yml@sdk-v0.7`):
 
 ```sh
 cd PODS/POD.THICK/DISCOVERY.Engine/SRC
@@ -29,7 +29,7 @@ cargo test -p apkaudio-chromecast
 
 ## Not automated
 
-- The monorepo root CI builds and tests nothing here (deliberately); this repo's own `ci.yml` calls the SDK's `plugin-ci.yml@sdk-v0.5` (standalone CI of the new `Session`/`plugin-volumes.yml` needs the next SDK tag).
+- The monorepo root CI builds and tests nothing here (deliberately); this repo's own `ci.yml` calls the SDK's `plugin-ci.yml@sdk-v0.7` (the tag that carries the runner `Session` and `plugin-volumes.yml`).
 - No registry: the image is built on each bench.
 - Control against real devices (and `Chime` audibly ringing) is checked by hand.
 
@@ -47,3 +47,4 @@ Part of the shared plugin image (`apk-plugins:local`, container `Plugin-CHROMECA
 
 Verified: `cargo test -p apkaudio-chromecast` 27 passed, no warnings.
 - **LIB.MAC_LOOKUP pinned by tag** (owner-authorised tag wave, 2026-10-31) — `apkaudio-maclookup` repinned from `rev = "7ba39dd…"` to `tag = "maclookup-v0.2.0"` (b670f2c), beside the SDK at `sdk-v0.6`; the engine `[patch]`/`members/` design is unchanged. A standalone build now gets the multi-writer cache and `Mac` as well as the runner `Session`/`unkept` this crate adopted: verified by copying the crate alone (no `.cargo` patch, no lock) and running `cargo test` against GitHub — passes, as does the workspace `cargo test -p`.
+- **SDK repinned to `sdk-v0.7`** (453e900) — the crate's `Cargo.toml` takes the runner and contracts, and `.github/workflows/ci.yml` calls `plugin-ci.yml`, at the same tag; it ships `docker/plugin-volumes.yml`, so plugin CI's standalone compose check resolves. Verified 2026-10-31: `git archive HEAD` alone, `cargo test` against GitHub — 27 pass; plugin-ci's compose step reproduced (`plugin-base.yml` + `plugin-volumes.yml` from `sdk-v0.7`, `docker compose config -q`) passes.
