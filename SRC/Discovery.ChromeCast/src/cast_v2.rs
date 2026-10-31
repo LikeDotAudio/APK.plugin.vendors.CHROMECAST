@@ -70,6 +70,11 @@ pub const NS_MEDIA: &str = "urn:x-cast:com.google.cast.media";
 /// senders use eight seconds; the device drops us at ten.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
 
+/// How long [`CastSession::drain`] waits for a quiet socket to say something.
+const DRAIN_QUIET: Duration = Duration::from_millis(150);
+/// The most one [`CastSession::drain`] may spend, however much is arriving.
+const DRAIN_BUDGET: Duration = Duration::from_millis(750);
+
 /// Refuse to buffer a frame larger than this.
 ///
 /// The length prefix is attacker-supplied in the sense that it arrives off the
@@ -386,13 +391,31 @@ impl CastSession {
     /// Read exactly one frame, or None if the socket went quiet within the read
     /// timeout — which is the normal case between messages, not a failure.
     pub fn read(&mut self) -> std::io::Result<Option<CastMessage>> {
-        let mut len = [0u8; 4];
-        match self.tls.read_exact(&mut len) {
-            Ok(()) => {}
+        self.read_within(HEARTBEAT_INTERVAL)
+    }
+
+    /// [`read`](Self::read), waiting at most `wait` for a frame to START.
+    ///
+    /// Only the first byte is read under the short wait: a timeout there has
+    /// consumed nothing, so the stream stays framed. Once a frame has begun the
+    /// rest is read under the full heartbeat timeout, because a timeout in the
+    /// middle of a frame would lose its bytes and desynchronise the socket for
+    /// good — this protocol has no resynchronisation point.
+    pub fn read_within(&mut self, wait: Duration) -> std::io::Result<Option<CastMessage>> {
+        let wait = wait.max(Duration::from_millis(1));
+        self.tls.sock.set_read_timeout(Some(wait))?;
+        let mut first = [0u8; 1];
+        let got = self.tls.read(&mut first);
+        self.tls.sock.set_read_timeout(Some(HEARTBEAT_INTERVAL))?;
+        match got {
+            Ok(0) => return Ok(None),
+            Ok(_) => {}
             Err(e) if quiet(&e) => return Ok(None),
             Err(e) => return Err(e),
         }
-        let len = u32::from_be_bytes(len);
+        let mut rest = [0u8; 3];
+        self.tls.read_exact(&mut rest)?;
+        let len = u32::from_be_bytes([first[0], rest[0], rest[1], rest[2]]);
         if len > MAX_FRAME {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -591,9 +614,20 @@ impl CastSession {
     /// `read` returns `None` on a quiet socket, which is the normal case between
     /// messages and not a failure, so this is bounded by what has already
     /// arrived rather than by a timeout of its own.
+    ///
+    /// BOUNDED, twice over, because the heartbeat thread calls this for every
+    /// device while holding the one sessions lock: a quiet socket is given
+    /// [`DRAIN_QUIET`] (not a whole heartbeat), and a chatty one — the YouTube
+    /// receiver talks more often than every five seconds — is cut off after
+    /// [`DRAIN_BUDGET`]. Unbounded, a playing YouTube session held the lock for
+    /// ever and every other device's status and commands stopped behind it.
     pub fn drain(&mut self) -> std::io::Result<()> {
-        while let Some(message) = self.read()? {
-            self.handle(&message)?;
+        let deadline = std::time::Instant::now() + DRAIN_BUDGET;
+        while std::time::Instant::now() < deadline {
+            match self.read_within(DRAIN_QUIET)? {
+                Some(message) => self.handle(&message)?,
+                None => break,
+            }
         }
         Ok(())
     }
