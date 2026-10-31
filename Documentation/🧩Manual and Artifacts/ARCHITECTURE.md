@@ -1,12 +1,12 @@
 # Architecture — PLUGIN.CHROMECAST
 
-How to use it and how it works inside. The repo [README](../../README.md) has the topic, verb and config tables; this page is the map of the code. Paths are under `SRC/Discovery:ChromeCast/`.
+How to use it and how it works inside. The repo [README](../../README.md) has the topic, verb and config tables; this page is the map of the code. Paths are under `SRC/Discovery.ChromeCast/`.
 
 ← [Manual and Artifacts](INDEX.md) · [Wiki home](../README.md)
 
 ## Using it
 
-1. Start it on a node with the `vendors` role (DockTor `K8:runner.py up`), or alone: `COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/Docker/docker-compose.yml' up -d`.
+1. Start it on a node with the `vendors` role (DockTor `K8.runner.py up`), or alone: `COMPOSE_PROFILES=vendors docker compose -f 'PODS/POD.THICK/PLUGINS/PLUGIN.CHROMECAST/Docker/docker-compose.yml' up -d`.
 2. Devices appear under `APK.audio/System/Protocols/chromecast/Device/<category>/<name>/…` as they resolve, restated every 30 s; each also presents a panel at `APK.audio/System/Gui/Panels/<key>` (from `gui/chromecast/chromecast.json`).
 3. Drive one by publishing to `…/Device/<category>/<name>/Control/<Verb>`: `Volume` 0–100, `Mute`, `Play`, `Pause`, `Stop`, `Next`, `Previous`, `AppId` + `Launch`, `Quit`, `MediaUrl` + `Load` or `Chime`. Gang every device with `…/chromecast/Group/All/Control/{Volume,Mute}` (live only; Cast speaker groups skipped).
 

@@ -6,7 +6,7 @@ How it is built, tested and shipped, and where it lands.
 
 ## Build
 
-- **No Dockerfile of its own.** `apk-chromecast` is built into the shared plugin image `apk-plugins:local` by `PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile` (`cargo build --release --locked --bins --keep-going` over the `DISCOVERY.Engine/SRC` workspace, which lists `../../PLUGINS/PLUGIN.CHROMECAST/SRC/Discovery:ChromeCast`). A crate that fails to compile becomes a sleeping stub listed in `/usr/local/bin/FAILED`. The panel files under `gui/` are compiled into the binary.
+- **No Dockerfile of its own.** `apk-chromecast` is built into the shared plugin image `apk-plugins:local` by `PODS/POD.THICK/DISCOVERY.Engine/Docker/Dockerfile` (`cargo build --release --locked --bins --keep-going` over the `DISCOVERY.Engine/SRC` workspace, which lists `../../PLUGINS/PLUGIN.CHROMECAST/SRC/Discovery.ChromeCast`). A crate that fails to compile becomes a sleeping stub listed in `/usr/local/bin/FAILED`. The panel files under `gui/` are compiled into the binary.
 - The `rust_cast` research crate `SRC/Chromecast` (`apkaudio-google-cast`) was in no image and is retired (2026-10-30, restorable from `ce90ef8`).
 
 ## Test

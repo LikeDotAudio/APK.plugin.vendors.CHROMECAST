@@ -1,6 +1,6 @@
 # Principles — PLUGIN.CHROMECAST
 
-The rules this plugin keeps, each pointed at the code that keeps it. Ecosystem rules (identity is serial/MAC never IP, unreachable is dead, device panels on the bus) live in the monorepo's root `Documentation/🏛Philosophy/` and are cited, not copied. The repo [README](../../README.md#philosophy) has the short list. Paths are under `SRC/Discovery:ChromeCast/` unless stated.
+The rules this plugin keeps, each pointed at the code that keeps it. Ecosystem rules (identity is serial/MAC never IP, unreachable is dead, device panels on the bus) live in the monorepo's root `Documentation/🏛Philosophy/` and are cited, not copied. The repo [README](../../README.md#philosophy) has the short list. Paths are under `SRC/Discovery.ChromeCast/` unless stated.
 
 ← [Philosophy](INDEX.md) · [Wiki home](../README.md)
 

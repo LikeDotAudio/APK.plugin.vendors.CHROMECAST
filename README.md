@@ -6,7 +6,7 @@ Chromecast browse and control, one container.
 |---|---|
 | **Recipe** | `Docker/docker-compose.yml` — no Dockerfile: it `extends:` the `plugin-host` service in `PODS/POD.THICK/DISCOVERY.Engine/Docker/plugin-base.yml` and runs one binary from the shared `apk-plugins:local` image (target `plugins` of `DISCOVERY.Engine/Docker/Dockerfile`) |
 | **Container** | `Plugin-CHROMECAST`, compose project `apk-audio`, `network_mode: host` (mDNS needs the LAN) |
-| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.CHROMECAST.git): crate `apkaudio-chromecast` in `SRC/Discovery:ChromeCast`, bin `apk-chromecast` — the one Cast V2 implementation. The `rust_cast` research crate that stood beside it is retired (below) |
+| **Source** | `SRC/` (this repository — https://github.com/LikeDotAudio/APK.plugin.vendors.CHROMECAST.git): crate `apkaudio-chromecast` in `SRC/Discovery.ChromeCast`, bin `apk-chromecast` — the one Cast V2 implementation. The `rust_cast` research crate that stood beside it is retired (below) |
 | **Profile** | `vendors` |
 | **Talks to** | the broker; mDNS on the LAN (browse only); each Cast device's Cast V2 port (TLS, advertised port, default **8009**) when a console sends a command |
 | **Module token** | `chromecast` — the `[chromecast]` section of `config.ini` |
@@ -142,7 +142,7 @@ restores it. What lived only there was research around the `rust_cast` verbs —
 `ChimeVerdict` (`src/session/`) — and that is where to look if the
 measurement is wanted again.
 
-## Configuration — `SRC/Discovery:ChromeCast/config.ini`
+## Configuration — `SRC/Discovery.ChromeCast/config.ini`
 
 Compiled into the binary (`include_str!`); `APK_PLUGIN_CONFIG=<file>` overrides
 it at run time. Published retained at `APK.audio/System/Protocols/chromecast/config`.
@@ -161,7 +161,7 @@ default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
 
 ## Console
 
-`SRC/Discovery:ChromeCast/gui/manifest.json` declares the `chromecast` family
+`SRC/Discovery.ChromeCast/gui/manifest.json` declares the `chromecast` family
 (tab `7_Google_Cast`, tree `7_Device_Consoles`); the panel template is
 `gui/chromecast/chromecast.json`.
 
