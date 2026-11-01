@@ -10,10 +10,16 @@
 //! Cast device this plugin publishes as its own panel, retained at
 //! `APK.audio/System/Gui/Panels/<key>` — the OS "Device Consoles" display draws
 //! it with no Google Cast window open.
+//!
+//! `manifest = "agent.toml"` (ROAD-3478): the manifest is compiled in, and the
+//! runner serves `GET /status` / `GET /telemetry` on 127.0.0.1:8196 — `running`
+//! until the first mDNS answer about a Cast device or Cast v2 frame, `serving`
+//! after.
 
 apk_plugin_runner::main!(
     token = "chromecast",
     lib = apkaudio_chromecast,
     run = [run_browse_agent, run_control_agent, run_media_agent],
     panels = [chromecast],
+    manifest = "agent.toml",
 );

@@ -209,6 +209,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
 
     if let Err(e) = client.subscribe(&device_filter, rumqttc::QoS::AtLeastOnce) {
         eprintln!("❌ [CAST-CTL] could not subscribe: {e}");
+        apk_plugin_runner::loopback::fatal(format!("control could not subscribe: {e}"));
         return;
     }
     // The ganged controls: `Group/<group>/Control/<Verb>` fans one gesture
@@ -783,12 +784,12 @@ fn handle_control(
 /// must cost one stale status line, never the heartbeat of every device.
 fn publish_status(client: &rumqttc::Client, root: &str, device: &str, status: Option<&CastStatus>) {
     for (leaf, value) in status_leaves(status) {
-        let _ = client.try_publish(
+        apk_plugin_runner::loopback::published(client.try_publish(
             format!("{root}/{device}/{leaf}"),
             rumqttc::QoS::AtMostOnce,
             false,
             value.into_bytes(),
-        );
+        ).is_ok());
     }
 }
 

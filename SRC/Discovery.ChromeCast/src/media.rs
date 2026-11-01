@@ -191,12 +191,12 @@ pub fn run_media_agent(mqtt_host: &str, mqtt_port: u16) {
                 ("Refused", format!(r#"{{"reason":"{}"}}"#, why.replace('"', "'")))
             }
         };
-        let _ = client.try_publish(
+        apk_plugin_runner::loopback::published(client.try_publish(
             format!("{root}/{}/{name}", answer.0),
             rumqttc::QoS::AtLeastOnce,
             false,
             answer.1.into_bytes(),
-        );
+        ).is_ok());
     }
 }
 

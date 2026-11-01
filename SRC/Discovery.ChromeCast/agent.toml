@@ -1,0 +1,39 @@
+# Part of the APK.audio project — http://APK.audio — made by Anthony Kuzub
+# MIT Licence. Free, for everyone, for ever. Full text in LICENSE at the root.
+#
+# WHAT THIS AGENT IS, compiled into apk-chromecast by `manifest = "agent.toml"`
+# in src/bin/apk-chromecast.rs (apkaudio_contracts::embedded_manifest!,
+# ROAD-3478). Not read at run time: the image carries the binary, not this file.
+
+[agent]
+name = "chromecast"
+kind = "vendor"
+title = "Google Cast browser and control"
+status = "live"
+summary = "Browses _googlecast._tcp into one topic tree per Cast device, holds Cast v2 sessions to carry out transport, volume, announce and YouTube commands, and serves dropped media files read-only on media_port."
+
+[telemetry]
+# GET /status and GET /telemetry on 127.0.0.1:8196 (host networking, so this
+# is the node's loopback and NODE.BareMetal's supervisor reads it). A PACKET is
+# an mDNS answer about a Cast device — a ServiceFound, ServiceResolved or
+# ServiceRemoved event (lib.rs run_browse_agent) — or one whole Cast v2 frame
+# read from a device (cast_v2.rs read_within). Not counted: requests to the
+# media port, and youtube.com's lounge answers. `running` until the first,
+# `serving` after; `failed` when the mDNS daemon will not start or browse, or
+# the control agent cannot subscribe. APK_TELEMETRY_PORT moves it; 0 turns it
+# off.
+port = 8196
+
+[config]
+# Every key of config.ini's [chromecast] that code reads: `raise`,
+# `presence_protocols`, `presence_inactive_after_s` and `panels_expire_after_s`
+# by apk-plugin-runner; `tts_url`, `tts_lang`, `tts_max_chars`,
+# `announce_level` and `announce_max_s` by control.rs; the five `media_*` by
+# media.rs media_config. NOT listed, because nothing reads them: `enabled`,
+# `service_type` and `domain` (the browse uses its own CAST_SERVICE constant).
+# The manifest test asserts unread_config_keys == Some(3).
+reads = [
+    "raise", "presence_protocols", "presence_inactive_after_s", "panels_expire_after_s",
+    "tts_url", "tts_lang", "tts_max_chars", "announce_level", "announce_max_s",
+    "media_port", "media_bind", "media_dir", "media_max_mb", "media_keep",
+]

@@ -331,6 +331,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("❌ [CAST] could not start mDNS daemon: {e}");
+            apk_plugin_runner::loopback::fatal(format!("could not start the mDNS daemon: {e}"));
             return;
         }
     };
@@ -339,6 +340,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("❌ [CAST] could not browse {CAST_SERVICE}: {e}");
+            apk_plugin_runner::loopback::fatal(format!("could not browse {CAST_SERVICE}: {e}"));
             return;
         }
     };
@@ -401,6 +403,15 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         }
 
         let Some(event) = received else { continue };
+        // TRAFFIC, counted for the loopback telemetry (ROAD-3478): an mDNS
+        // answer about a Cast device — found, resolved or removed. The
+        // daemon's own SearchStarted / SearchStopped are not traffic.
+        if matches!(
+            event,
+            ServiceEvent::ServiceFound(..) | ServiceEvent::ServiceResolved(_) | ServiceEvent::ServiceRemoved(..)
+        ) {
+            apk_plugin_runner::loopback::packet_received();
+        }
 
         match event {
             ServiceEvent::ServiceResolved(info) => {
@@ -576,6 +587,24 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 
 #[cfg(test)]
 mod tests {
+    /// The manifest the binary compiles in parses, declares the loopback port
+    /// and lists every key of config.ini's [chromecast] that code reads
+    /// (ROAD-3478). Three are read by nothing and honestly counted:
+    /// `enabled`, `service_type` and `domain` (the browse uses CAST_SERVICE).
+    #[test]
+    fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
+        let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
+        assert_eq!(manifest.name, "chromecast");
+        assert_eq!(manifest.telemetry_port, 8196);
+        let config = apk_plugin_runner::ini_to_json(include_str!("../config.ini"));
+        let keys: Vec<&str> = config["chromecast"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            manifest.unread_config_keys(keys),
+            Some(3),
+            "[chromecast] keys nothing reads: enabled, service_type, domain — and no others"
+        );
+    }
+
     use super::*;
 
     /// The control agent finds an endpoint the moment browse resolves it — no

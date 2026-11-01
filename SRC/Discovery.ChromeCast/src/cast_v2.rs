@@ -424,6 +424,8 @@ impl CastSession {
         }
         let mut body = vec![0u8; len as usize];
         self.tls.read_exact(&mut body)?;
+        // TRAFFIC (ROAD-3478): one whole Cast v2 frame from the device.
+        apk_plugin_runner::loopback::packet_received();
         <CastMessage as prost::Message>::decode(&body[..])
             .map(Some)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
