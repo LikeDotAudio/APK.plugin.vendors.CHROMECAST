@@ -1,6 +1,6 @@
 [package]
 name = "apkaudio-chromecast"
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 # Discovery AND control. `cast_v2` speaks the Cast V2 protocol — TLS to :8009,
 # framed protobuf over virtual channels, heartbeat — and `control` bridges it to
