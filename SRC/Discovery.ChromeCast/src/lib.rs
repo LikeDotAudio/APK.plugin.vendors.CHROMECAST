@@ -91,8 +91,36 @@ use apkaudio_contracts::device_record::DeviceRecordStatus;
 use apkaudio_contracts::presence;
 use apkaudio_contracts::topics::{self, sanitize_segment};
 
-/// The one service type Cast hardware advertises.
-const CAST_SERVICE: &str = "_googlecast._tcp.local.";
+/// The service type Cast hardware advertises, and mDNS's own domain — the
+/// defaults when config.ini's `service_type` / `domain` are absent or empty.
+const DEFAULT_SERVICE_TYPE: &str = "_googlecast._tcp";
+const DEFAULT_DOMAIN: &str = "local.";
+
+/// The fully qualified type to browse — `service_type` + `.` + `domain` from
+/// `[chromecast]` — e.g. `_googlecast._tcp.local.`. mdns-sd browses only
+/// `local.`; another domain is refused at browse time and said (`fatal`), the
+/// truth about a domain mDNS cannot reach.
+pub(crate) fn browse_service_from(config_ini: &str) -> String {
+    let config = apk_plugin_runner::ini_to_json(config_ini);
+    let section = config
+        .as_object()
+        .and_then(|o| o.iter().find(|(name, _)| name.eq_ignore_ascii_case(PROTO)).map(|(_, v)| v.clone()));
+    let get = |key: &str| {
+        section
+            .as_ref()
+            .and_then(|s| s.get(key))
+            .and_then(|v| v.as_str())
+            .map(|v| v.trim().trim_matches('.').to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let service_type = get("service_type").unwrap_or_else(|| DEFAULT_SERVICE_TYPE.to_string());
+    let domain = get("domain").unwrap_or_else(|| DEFAULT_DOMAIN.trim_matches('.').to_string());
+    format!("{service_type}.{domain}.")
+}
+
+fn browse_service() -> String {
+    browse_service_from(include_str!("../config.ini"))
+}
 
 /// The protocol segment this agent files itself under.
 pub(crate) const PROTO: &str = "chromecast";
@@ -336,16 +364,17 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
         }
     };
 
-    let receiver = match mdns.browse(CAST_SERVICE) {
+    let cast_service = browse_service();
+    let receiver = match mdns.browse(&cast_service) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("❌ [CAST] could not browse {CAST_SERVICE}: {e}");
-            apk_plugin_runner::loopback::fatal(format!("could not browse {CAST_SERVICE}: {e}"));
+            eprintln!("❌ [CAST] could not browse {cast_service}: {e}");
+            apk_plugin_runner::loopback::fatal(format!("could not browse {cast_service}: {e}"));
             return;
         }
     };
 
-    println!("🚀 [CAST] browsing {CAST_SERVICE}");
+    println!("🚀 [CAST] browsing {cast_service}");
 
     // mdns-sd hands back a flume receiver; forward it into a std channel so the
     // loop below can wait with a timeout and restate on a schedule. The same
@@ -508,7 +537,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // so it must not reach identity either: recategorising a
                 // speaker must move one row, not mint a second device.
                 let instance =
-                    sanitize_segment(info.get_fullname().trim_end_matches(CAST_SERVICE));
+                    sanitize_segment(info.get_fullname().trim_end_matches(cast_service.as_str()));
                 let mut sighting = Sighting::new(
                     "chromecast",
                     addresses.first().map(String::as_str).unwrap_or(&instance),
@@ -551,7 +580,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
                 // A removal event does not carry the TXT record, so the category
                 // it was filed under is unknown here. Drop the name under every
                 // category rather than leave one restating in whichever it used.
-                let instance = sanitize_segment(fullname.trim_end_matches(CAST_SERVICE));
+                let instance = sanitize_segment(fullname.trim_end_matches(cast_service.as_str()));
                 println!("   👋 [CAST] removed {fullname}");
                 // keep = None: drop it everywhere — under the device segment
                 // its topics were filed under, and the instance as before.
@@ -589,8 +618,8 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
 mod tests {
     /// The manifest the binary compiles in parses, declares the loopback port
     /// and lists every key of config.ini's [chromecast] that code reads
-    /// (ROAD-3478). Three are read by nothing and honestly counted:
-    /// `enabled`, `service_type` and `domain` (the browse uses CAST_SERVICE).
+    /// (ROAD-3478): `enabled` by apk-plugin-runner (module_enabled),
+    /// `service_type` and `domain` by browse_service, so none is unread.
     #[test]
     fn the_compiled_in_manifest_parses_and_reads_every_config_key() {
         let manifest = apkaudio_contracts::embedded_manifest!().expect("agent.toml parses");
@@ -600,9 +629,33 @@ mod tests {
         let keys: Vec<&str> = config["chromecast"].as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(
             manifest.unread_config_keys(keys),
-            Some(3),
-            "[chromecast] keys nothing reads: enabled, service_type, domain — and no others"
+            Some(0),
+            "every [chromecast] key is read"
         );
+    }
+
+    /// The browse type is config.ini's `service_type` + `domain`; the shipped
+    /// config and absent keys both mean the old constant, `_googlecast._tcp.local.`.
+    #[test]
+    fn the_browse_type_is_read_from_service_type_and_domain() {
+        assert_eq!(super::browse_service(), "_googlecast._tcp.local.");
+        assert_eq!(super::browse_service_from("[chromecast]
+raise = on-sighting
+"), "_googlecast._tcp.local.");
+        assert_eq!(super::browse_service_from("[chromecast]
+service_type =
+domain = 
+"), "_googlecast._tcp.local.");
+        assert_eq!(
+            super::browse_service_from("[CHROMECAST]
+service_type = _googlezone._tcp.
+domain = local
+"),
+            "_googlezone._tcp.local."
+        );
+        assert_eq!(super::browse_service_from("[chromecast]
+domain = lab.example.
+"), "_googlecast._tcp.lab.example.");
     }
 
     use super::*;

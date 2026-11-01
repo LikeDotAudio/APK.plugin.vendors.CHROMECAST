@@ -29,11 +29,13 @@ port = 8196
 # `presence_protocols`, `presence_inactive_after_s` and `panels_expire_after_s`
 # by apk-plugin-runner; `tts_url`, `tts_lang`, `tts_max_chars`,
 # `announce_level` and `announce_max_s` by control.rs; the five `media_*` by
-# media.rs media_config. NOT listed, because nothing reads them: `enabled`,
-# `service_type` and `domain` (the browse uses its own CAST_SERVICE constant).
-# The manifest test asserts unread_config_keys == Some(3).
+# media.rs media_config; `service_type` and `domain` by lib.rs browse_service
+# (the type browsed is `<service_type>.<domain>.`); `enabled` by
+# apk-plugin-runner (module_enabled, ROAD-3478: `false` idles the process and
+# it reads stub / "disabled in config"). The manifest test asserts
+# unread_config_keys == Some(0).
 reads = [
-    "raise", "presence_protocols", "presence_inactive_after_s", "panels_expire_after_s",
+    "raise", "enabled", "service_type", "domain", "presence_protocols", "presence_inactive_after_s", "panels_expire_after_s",
     "tts_url", "tts_lang", "tts_max_chars", "announce_level", "announce_max_s",
     "media_port", "media_bind", "media_dir", "media_max_mb", "media_keep",
 ]
