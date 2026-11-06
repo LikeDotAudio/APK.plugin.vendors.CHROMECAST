@@ -8,6 +8,24 @@
   "chromecast": {
     "tab": "7_Google_Cast",
     "tree": "Instruments/Cast",
-    "key_by": "serial"
+    "key_by": "serial",
+    "bim": {
+      "part": "protocol/chromecast",
+      "models": {
+        "castgroup": "google/google-cast-group",
+        "castspeaker": "google/cast-speaker",
+        "castspeakergroup": "google/cast-speaker-group",
+        "castvideodevice": "google/cast-video-device",
+        "chromecast": "google/chromecast",
+        "chromecastaudio": "google/rux-j42",
+        "googlecastgroup": "google/google-cast-group",
+        "googlehome": "google/google-home",
+        "googlehomemini": "google/google-home-mini",
+        "googlenestmini": "google/google-nest-mini",
+        "homemini": "google/google-home-mini",
+        "nestmini": "google/google-nest-mini",
+        "ruxj42": "google/rux-j42"
+      }
+    }
   }
 }
