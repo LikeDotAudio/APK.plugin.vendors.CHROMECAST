@@ -1,5 +1,5 @@
 {
-  "Chromecast_Console": {
+  "0_playback": {
     "type": "OcaBin",
     "id": "50.100.20.1",
     "geometry": {
@@ -11,10 +11,1296 @@
       "fluid_ew": true
     },
     "description": {
-      "En": "Google Cast — ${model}",
-      "Fr": "Google Cast — ${model}",
-      "De": "Google Cast — ${model}",
-      "Es": "Google Cast — ${model}"
+      "En": "Playback — ${name} (${model})",
+      "Fr": "Playback — ${name} (${model})",
+      "De": "Playback — ${name} (${model})",
+      "Es": "Playback — ${name} (${model})"
+    },
+    "blocks": {
+      "Now_Playing": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Now playing",
+          "Fr": "Lecture en cours",
+          "De": "Wiedergabe",
+          "Es": "Reproduciendo",
+          "show_label": true
+        },
+        "layout_columns": 4,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "cast_app": {
+            "type": "_Value",
+            "device_state": "cast_app",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "App",
+                  "Fr": "App",
+                  "De": "App",
+                  "Es": "App"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "App",
+                  "Fr": "App",
+                  "De": "App",
+                  "Es": "App"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            }
+          },
+          "player_state": {
+            "type": "_Value",
+            "device_state": "player_state",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "State",
+                  "Fr": "State",
+                  "De": "State",
+                  "Es": "State"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "State",
+                  "Fr": "State",
+                  "De": "State",
+                  "Es": "State"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            }
+          },
+          "position": {
+            "type": "_Value",
+            "device_state": "position",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "Position",
+                  "Fr": "Position",
+                  "De": "Position",
+                  "Es": "Position"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "Position",
+                  "Fr": "Position",
+                  "De": "Position",
+                  "Es": "Position"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            },
+            "units": "s"
+          },
+          "duration": {
+            "type": "_Value",
+            "device_state": "duration",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "Duration",
+                  "Fr": "Duration",
+                  "De": "Duration",
+                  "Es": "Duration"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "Duration",
+                  "Fr": "Duration",
+                  "De": "Duration",
+                  "Es": "Duration"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            },
+            "units": "s"
+          },
+          "volume_level": {
+            "type": "_Value",
+            "device_state": "volume_level",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "Volume",
+                  "Fr": "Volume",
+                  "De": "Volume",
+                  "Es": "Volume"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "Volume",
+                  "Fr": "Volume",
+                  "De": "Volume",
+                  "Es": "Volume"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            },
+            "units": "%"
+          },
+          "muted": {
+            "type": "_Value",
+            "device_state": "muted",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "Muted",
+                  "Fr": "Muted",
+                  "De": "Muted",
+                  "Es": "Muted"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "Muted",
+                  "Fr": "Muted",
+                  "De": "Muted",
+                  "Es": "Muted"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            }
+          },
+          "now_playing": {
+            "type": "_Value",
+            "device_state": "now_playing",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "Now playing",
+                  "Fr": "Now playing",
+                  "De": "Now playing",
+                  "Es": "Now playing"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "Now playing",
+                  "Fr": "Now playing",
+                  "De": "Now playing",
+                  "Es": "Now playing"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            }
+          },
+          "media_session": {
+            "type": "_Value",
+            "device_state": "media_session",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "Media session",
+                  "Fr": "Media session",
+                  "De": "Media session",
+                  "Es": "Media session"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              },
+              "inactive": {
+                "text": {
+                  "En": "Media session",
+                  "Fr": "Media session",
+                  "De": "Media session",
+                  "Es": "Media session"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 28
+            },
+            "read_only": true,
+            "value": {
+              "default_value": "—"
+            }
+          }
+        }
+      },
+      "Transport": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Transport",
+          "Fr": "Transport",
+          "De": "Transport",
+          "Es": "Transport",
+          "show_label": true
+        },
+        "layout_columns": 5,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "previous": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Previous",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "⏮ PREVIOUS",
+                  "Fr": "⏮ PREVIOUS",
+                  "De": "⏮ PREVIOUS",
+                  "Es": "⏮ PREVIOUS"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "media QUEUE_PREV to the running app"
+          },
+          "play": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Play",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "▶ PLAY",
+                  "Fr": "▶ PLAY",
+                  "De": "▶ PLAY",
+                  "Es": "▶ PLAY"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "media PLAY, naming the running app's mediaSessionId"
+          },
+          "pause": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Pause",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "⏸ PAUSE",
+                  "Fr": "⏸ PAUSE",
+                  "De": "⏸ PAUSE",
+                  "Es": "⏸ PAUSE"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "media PAUSE"
+          },
+          "stop": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Stop",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "⏹ STOP",
+                  "Fr": "⏹ STOP",
+                  "De": "⏹ STOP",
+                  "Es": "⏹ STOP"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "media STOP"
+          },
+          "next": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Next",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "⏭ NEXT",
+                  "Fr": "⏭ NEXT",
+                  "De": "⏭ NEXT",
+                  "Es": "⏭ NEXT"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "media QUEUE_NEXT"
+          }
+        }
+      },
+      "Level": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Level",
+          "Fr": "Niveau",
+          "De": "Pegel",
+          "Es": "Nivel",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "volume": {
+            "type": "_CustomFader",
+            "device_control": "Volume",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "VOLUME",
+                  "Fr": "VOLUME",
+                  "De": "VOLUME",
+                  "Es": "VOLUME"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "domain": {
+              "min": 0,
+              "max": 100
+            },
+            "value": {
+              "default_value": 30
+            },
+            "reff_point": 50,
+            "ticks": [
+              0,
+              10,
+              20,
+              30,
+              40,
+              50,
+              60,
+              70,
+              80,
+              90,
+              100
+            ],
+            "cosmetics": {
+              "colors": {
+                "primary": "#1a1a1a"
+              }
+            },
+            "layout": {
+              "height": 220,
+              "weight_y": 1,
+              "sticky": "n",
+              "pady": 0
+            },
+            "geometry": {
+              "width": 150
+            },
+            "komand_seed": false,
+            "notes": "Volume (0-100) is a level: the plugin obeys it however it arrives. Never seeded on open, so opening the panel does not move the speaker."
+          },
+          "mute": {
+            "type": "_GuiButtonToggle",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Mute",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "MUTED",
+                  "Fr": "MUTED",
+                  "De": "MUTED",
+                  "Es": "MUTED"
+                },
+                "text_size": 11,
+                "text_color": "#FF3131"
+              },
+              "inactive": {
+                "text": {
+                  "En": "MUTE",
+                  "Fr": "MUTE",
+                  "De": "MUTE",
+                  "Es": "MUTE"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              },
+              "show_label": false
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "value": {
+              "default_value": 0
+            },
+            "latching": true,
+            "komand_seed": false,
+            "notes": "receiver SET_VOLUME muted; a level, obeyed however it arrives"
+          }
+        }
+      },
+      "Seek_Status": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Seek and status",
+          "Fr": "Seek and status",
+          "De": "Seek and status",
+          "Es": "Seek and status",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "seek": {
+            "type": "_TextInput",
+            "device_control": "Seek",
+            "label": {
+              "En": "Seek to (s)",
+              "Fr": "Seek to (s)",
+              "De": "Seek to (s)",
+              "Es": "Seek to (s)"
+            },
+            "value": {
+              "default_value": ""
+            },
+            "layout": {
+              "width": "100%",
+              "font": 13
+            },
+            "komand_seed": false,
+            "notes": "media SEEK to this many seconds; live only",
+            "momentary": true
+          },
+          "status": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Status",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "STATUS",
+                  "Fr": "STATUS",
+                  "De": "STATUS",
+                  "Es": "STATUS"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "opens a session if none is open and asks the receiver and the running app for status"
+          }
+        }
+      }
+    }
+  },
+  "1_cast": {
+    "type": "OcaBin",
+    "id": "50.100.20.2",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "Cast — ${name} (${model})",
+      "Fr": "Cast — ${name} (${model})",
+      "De": "Cast — ${name} (${model})",
+      "Es": "Cast — ${name} (${model})"
+    },
+    "blocks": {
+      "Cast_Link": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Cast a link",
+          "Fr": "Cast a link",
+          "De": "Cast a link",
+          "Es": "Cast a link",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "cast": {
+            "type": "_TextInput",
+            "device_control": "Cast",
+            "label": {
+              "En": "Cast URL / YouTube link (Enter casts)",
+              "Fr": "Cast URL / YouTube link (Enter casts)",
+              "De": "Cast URL / YouTube link (Enter casts)",
+              "Es": "Cast URL / YouTube link (Enter casts)"
+            },
+            "value": {
+              "default_value": ""
+            },
+            "layout": {
+              "width": "100%",
+              "font": 13
+            },
+            "komand_seed": false,
+            "notes": "one gesture: a YouTube or YouTube Music link plays through YouTube's lounge; anything else LOADs on the Default Media Receiver. apkmedia:<id>.<ext> is a file dropped on the Cast manager (:8140)",
+            "momentary": true
+          },
+          "content_type": {
+            "type": "_TextInput",
+            "device_control": "ContentType",
+            "label": {
+              "En": "Content type (empty = guess)",
+              "Fr": "Content type (empty = guess)",
+              "De": "Content type (empty = guess)",
+              "Es": "Content type (empty = guess)"
+            },
+            "value": {
+              "default_value": ""
+            },
+            "layout": {
+              "width": "100%",
+              "font": 13
+            },
+            "komand_seed": false,
+            "notes": "remembered MIME type for the next Load / Cast"
+          }
+        }
+      },
+      "Announce": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Announce",
+          "Fr": "Annonce",
+          "De": "Ansage",
+          "Es": "Anuncio",
+          "show_label": true
+        },
+        "layout_columns": 1,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "announce": {
+            "type": "_TextInput",
+            "device_control": "Announce",
+            "label": {
+              "En": "Say (Enter speaks)",
+              "Fr": "Say (Enter speaks)",
+              "De": "Say (Enter speaks)",
+              "Es": "Say (Enter speaks)"
+            },
+            "value": {
+              "default_value": ""
+            },
+            "layout": {
+              "width": "100%",
+              "font": 13
+            },
+            "komand_seed": false,
+            "notes": "speaks the text through tts_url at announce_level, then puts the volume back",
+            "momentary": true
+          }
+        }
+      },
+      "Media": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Media",
+          "Fr": "Media",
+          "De": "Media",
+          "Es": "Media",
+          "show_label": true
+        },
+        "layout_columns": 3,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "media_url": {
+            "type": "_TextInput",
+            "device_control": "MediaUrl",
+            "label": {
+              "En": "Media URL",
+              "Fr": "Media URL",
+              "De": "Media URL",
+              "Es": "Media URL"
+            },
+            "value": {
+              "default_value": ""
+            },
+            "layout": {
+              "width": "100%",
+              "font": 13
+            },
+            "komand_seed": false,
+            "notes": "remembered for the next Load or Chime"
+          },
+          "load": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Load",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "LOAD",
+                  "Fr": "LOAD",
+                  "De": "LOAD",
+                  "Es": "LOAD"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "media LOAD of the Media URL"
+          },
+          "chime": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Chime",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "🔔 CHIME",
+                  "Fr": "🔔 CHIME",
+                  "De": "🔔 CHIME",
+                  "Es": "🔔 CHIME"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "raises the volume, LOADs the Media URL, waits up to 20 s, puts the volume back"
+          }
+        }
+      }
+    }
+  },
+  "2_session": {
+    "type": "OcaBin",
+    "id": "50.100.20.3",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "Session — ${name} (${model})",
+      "Fr": "Session — ${name} (${model})",
+      "De": "Session — ${name} (${model})",
+      "Es": "Session — ${name} (${model})"
+    },
+    "blocks": {
+      "Session": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "Receiver app",
+          "Fr": "Application",
+          "De": "Anwendung",
+          "Es": "Aplicación",
+          "show_label": true
+        },
+        "layout_columns": 3,
+        "layout": {
+          "pady": 4,
+          "sticky": "nsew"
+        },
+        "fields": {
+          "app_id": {
+            "type": "_TextInput",
+            "device_control": "AppId",
+            "label": {
+              "En": "App ID (CC1AD845 = Default Media Receiver, 233637DE = YouTube)",
+              "Fr": "App ID (CC1AD845 = Default Media Receiver, 233637DE = YouTube)",
+              "De": "App ID (CC1AD845 = Default Media Receiver, 233637DE = YouTube)",
+              "Es": "App ID (CC1AD845 = Default Media Receiver, 233637DE = YouTube)"
+            },
+            "value": {
+              "default_value": ""
+            },
+            "layout": {
+              "width": "100%",
+              "font": 13
+            },
+            "komand_seed": false,
+            "notes": "remembered for the next Launch"
+          },
+          "launch": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Launch",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "LAUNCH",
+                  "Fr": "LAUNCH",
+                  "De": "LAUNCH",
+                  "Es": "LAUNCH"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "receiver LAUNCH of the App ID"
+          },
+          "quit": {
+            "type": "_GuiActuator",
+            "AES70": "OcaBooleanActuator",
+            "device_control": "Quit",
+            "label": {
+              "inactive": {
+                "text": {
+                  "En": "QUIT",
+                  "Fr": "QUIT",
+                  "De": "QUIT",
+                  "Es": "QUIT"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              }
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "notes": "receiver STOP of the running app"
+          }
+        }
+      },
+      "Group": {
+        "type": "OcaBlock",
+        "description": {
+          "En": "All Cast devices",
+          "Fr": "Tous les appareils Cast",
+          "De": "Alle Cast-Geräte",
+          "Es": "Todos los dispositivos Cast",
+          "show_label": true
+        },
+        "layout_columns": 2,
+        "layout": {
+          "pady": 4,
+          "sticky": "n"
+        },
+        "fields": {
+          "group_volume": {
+            "type": "_CustomFader",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "ALL",
+                  "Fr": "TOUS",
+                  "De": "ALLE",
+                  "Es": "TODOS"
+                },
+                "text_size": 12,
+                "text_color": "#cccccc"
+              }
+            },
+            "domain": {
+              "min": 0,
+              "max": 100
+            },
+            "value": {
+              "default_value": 30
+            },
+            "reff_point": 50,
+            "ticks": [
+              0,
+              10,
+              20,
+              30,
+              40,
+              50,
+              60,
+              70,
+              80,
+              90,
+              100
+            ],
+            "cosmetics": {
+              "colors": {
+                "primary": "#1a1a1a"
+              }
+            },
+            "layout": {
+              "height": 220,
+              "weight_y": 1,
+              "sticky": "n",
+              "pady": 0
+            },
+            "geometry": {
+              "width": 150
+            },
+            "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Volume",
+            "komand_seed": false
+          },
+          "group_mute": {
+            "type": "_GuiButtonToggle",
+            "AES70": "OcaBooleanActuator",
+            "label": {
+              "active": {
+                "text": {
+                  "En": "MUTE ALL",
+                  "Fr": "MUTE ALL",
+                  "De": "MUTE ALL",
+                  "Es": "MUTE ALL"
+                },
+                "text_size": 11,
+                "text_color": "#FF3131"
+              },
+              "inactive": {
+                "text": {
+                  "En": "MUTE ALL",
+                  "Fr": "MUTE ALL",
+                  "De": "MUTE ALL",
+                  "Es": "MUTE ALL"
+                },
+                "text_size": 11,
+                "text_color": "#cccccc"
+              },
+              "show_label": false
+            },
+            "layout": {
+              "height": 34,
+              "width": "100%",
+              "stretch": "width",
+              "font": 11,
+              "padx": 3,
+              "pady": 3
+            },
+            "style": {
+              "active": {
+                "font_style": "bold",
+                "font_size": null,
+                "text_color": "#FF902C",
+                "bg_color": "#000000",
+                "border_color": "#FF9900",
+                "border_thickness": 2,
+                "glow_intensity": 1.944
+              },
+              "inactive": {
+                "font_style": "normal",
+                "font_size": null,
+                "text_color": "#888888",
+                "bg_color": "#2b2b2b",
+                "border_color": "#555555",
+                "border_thickness": 2,
+                "glow_intensity": 0
+              }
+            },
+            "value": {
+              "default_value": 0
+            },
+            "latching": true,
+            "komand_seed": false,
+            "notes": "Group/All/Control/Mute: every Cast device this plugin knows, speaker groups skipped. Obeyed live only.",
+            "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Mute"
+          }
+        }
+      }
+    }
+  },
+  "3_device": {
+    "type": "OcaBin",
+    "id": "50.100.20.4",
+    "geometry": {
+      "anchor": "NSEW"
+    },
+    "behavior": {
+      "overflow_ns": "auto",
+      "overflow_ew": "auto",
+      "fluid_ew": true
+    },
+    "description": {
+      "En": "Device — ${name} (${model})",
+      "Fr": "Device — ${name} (${model})",
+      "De": "Device — ${name} (${model})",
+      "Es": "Device — ${name} (${model})"
     },
     "blocks": {
       "Identity": {
@@ -237,607 +1523,6 @@
             "layout": {
               "width": "100%",
               "font": 13
-            }
-          }
-        }
-      },
-      "Level": {
-        "type": "OcaBlock",
-        "description": {
-          "En": "Level",
-          "Fr": "Niveau",
-          "De": "Pegel",
-          "Es": "Nivel",
-          "show_label": true
-        },
-        "layout_columns": 2,
-        "layout": {
-          "pady": 4,
-          "sticky": "n"
-        },
-        "fields": {
-          "volume": {
-            "type": "_CustomFader",
-            "device_control": "Volume",
-            "label": {
-              "active": {
-                "text": {
-                  "En": "VOLUME",
-                  "Fr": "VOLUME",
-                  "De": "VOLUME",
-                  "Es": "VOLUME"
-                },
-                "text_size": 12,
-                "text_color": "#cccccc"
-              }
-            },
-            "domain": {
-              "min": 0,
-              "max": 100
-            },
-            "value": {
-              "default_value": 30
-            },
-            "reff_point": 50,
-            "ticks": [
-              0,
-              10,
-              20,
-              30,
-              40,
-              50,
-              60,
-              70,
-              80,
-              90,
-              100
-            ],
-            "cosmetics": {
-              "colors": {
-                "primary": "#1a1a1a"
-              }
-            },
-            "layout": {
-              "height": 220,
-              "weight_y": 1,
-              "sticky": "n",
-              "pady": 0
-            },
-            "geometry": {
-              "width": 150
-            }
-          },
-          "mute": {
-            "type": "_HighVisButton",
-            "device_control": "Mute",
-            "geometry": {
-              "width": 80,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#FF3131",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "MUTE"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "MUTE"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            }
-          }
-        }
-      },
-      "Group": {
-        "type": "OcaBlock",
-        "description": {
-          "En": "All Cast devices",
-          "Fr": "Tous les appareils Cast",
-          "De": "Alle Cast-Geräte",
-          "Es": "Todos los dispositivos Cast",
-          "show_label": true
-        },
-        "layout_columns": 2,
-        "layout": {
-          "pady": 4,
-          "sticky": "n"
-        },
-        "fields": {
-          "group_volume": {
-            "type": "_CustomFader",
-            "label": {
-              "active": {
-                "text": {
-                  "En": "ALL",
-                  "Fr": "TOUS",
-                  "De": "ALLE",
-                  "Es": "TODOS"
-                },
-                "text_size": 12,
-                "text_color": "#cccccc"
-              }
-            },
-            "domain": {
-              "min": 0,
-              "max": 100
-            },
-            "value": {
-              "default_value": 30
-            },
-            "reff_point": 50,
-            "ticks": [
-              0,
-              10,
-              20,
-              30,
-              40,
-              50,
-              60,
-              70,
-              80,
-              90,
-              100
-            ],
-            "cosmetics": {
-              "colors": {
-                "primary": "#1a1a1a"
-              }
-            },
-            "layout": {
-              "height": 220,
-              "weight_y": 1,
-              "sticky": "n",
-              "pady": 0
-            },
-            "geometry": {
-              "width": 150
-            },
-            "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Volume"
-          },
-          "group_mute": {
-            "type": "_HighVisButton",
-            "geometry": {
-              "width": 100,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#FF3131",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "MUTE ALL"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "MUTE ALL"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            },
-            "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Mute"
-          }
-        }
-      },
-      "Transport": {
-        "type": "OcaBlock",
-        "description": {
-          "En": "Transport",
-          "Fr": "Transport",
-          "De": "Transport",
-          "Es": "Transporte",
-          "show_label": true
-        },
-        "layout_columns": 5,
-        "layout": {
-          "pady": 4,
-          "sticky": "n"
-        },
-        "fields": {
-          "previous": {
-            "type": "_HighVisButton",
-            "device_control": "Previous",
-            "geometry": {
-              "width": 64,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#FF902C",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "|<<"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "|<<"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            }
-          },
-          "play": {
-            "type": "_HighVisButton",
-            "device_control": "Play",
-            "geometry": {
-              "width": 64,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#3DDC4A",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "PLAY"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "PLAY"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            }
-          },
-          "pause": {
-            "type": "_HighVisButton",
-            "device_control": "Pause",
-            "geometry": {
-              "width": 64,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#FF902C",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "PAUSE"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "PAUSE"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            }
-          },
-          "stop": {
-            "type": "_HighVisButton",
-            "device_control": "Stop",
-            "geometry": {
-              "width": 64,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#FF3131",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "STOP"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "STOP"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            }
-          },
-          "next": {
-            "type": "_HighVisButton",
-            "device_control": "Next",
-            "geometry": {
-              "width": 64,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#FF902C",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": ">>|"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": ">>|"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            }
-          }
-        }
-      },
-      "Session": {
-        "type": "OcaBlock",
-        "description": {
-          "En": "Session",
-          "Fr": "Session",
-          "De": "Sitzung",
-          "Es": "Sesión",
-          "show_label": true
-        },
-        "layout_columns": 3,
-        "layout": {
-          "pady": 4,
-          "sticky": "n"
-        },
-        "fields": {
-          "app_id": {
-            "type": "_TextInput",
-            "device_control": "AppId",
-            "label": {
-              "En": "App ID",
-              "Fr": "ID app",
-              "De": "App-ID",
-              "Es": "ID app"
-            },
-            "value": {
-              "default_value": "CC1AD845"
-            },
-            "layout": {
-              "width": "100%",
-              "font": 13
-            }
-          },
-          "launch": {
-            "type": "_HighVisButton",
-            "device_control": "Launch",
-            "geometry": {
-              "width": 90,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#3DDC4A",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "LAUNCH"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "LAUNCH"
-                    }
-                  },
-                  "selected": true
-                }
-              }
-            }
-          },
-          "quit": {
-            "type": "_HighVisButton",
-            "device_control": "Quit",
-            "geometry": {
-              "width": 90,
-              "height": 36,
-              "corner_radius": 6
-            },
-            "cosmetics": {
-              "shape": "rect"
-            },
-            "style": {
-              "active": {
-                "text_color": "#FF3131",
-                "rim_color": "#FF9900",
-                "inner_bg_color": "#222222",
-                "glow_intensity": 8
-              },
-              "inactive": {
-                "text_color": "#999999",
-                "rim_color": "#555555",
-                "inner_bg_color": "#2a2a2a",
-                "glow_intensity": 0
-              }
-            },
-            "interaction": {
-              "options": {
-                "ON": {
-                  "label": {
-                    "active": {
-                      "text": "QUIT"
-                    }
-                  },
-                  "selected": false
-                },
-                "OFF": {
-                  "label": {
-                    "inactive": {
-                      "text": "QUIT"
-                    }
-                  },
-                  "selected": true
-                }
-              }
             }
           }
         }

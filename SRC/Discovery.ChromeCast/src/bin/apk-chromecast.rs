@@ -8,8 +8,9 @@
 //! `panels = [chromecast]` (PLAN-3413.01): the runner compiles in
 //! `gui/manifest.json` + `gui/chromecast/chromecast.json` and presents every
 //! Cast device this plugin publishes as its own panel, retained at
-//! `APK.audio/System/Gui/Panels/<key>` — the OS "Device Consoles" display draws
-//! it with no Google Cast window open.
+//! `APK.audio/System/Gui/Panels/chromecast-<serial>` and placed at
+//! `Instruments/Cast` — every Cast device is a touch point under Touch Points
+//! › Cast (ROAD-3523).
 //!
 //! `manifest = "agent.toml"` (ROAD-3478): the manifest is compiled in, and the
 //! runner serves `GET /status` / `GET /telemetry` on 127.0.0.1:8196 — `running`

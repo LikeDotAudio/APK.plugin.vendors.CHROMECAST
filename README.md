@@ -190,22 +190,36 @@ Environment (from `plugin-base.yml`): `MQTT_HOST` (`APK_BAREMETAL_MQTT_HOST`,
 default `127.0.0.1`), `MQTT_PORT` (default `1883`), `APK_MQTT_USERNAME`,
 `APK_MQTT_PASSWORD`, `APK_NODE`, `APK_IMAGE_REV`.
 
-## Console
+## Console — one touch panel per Cast device
 
 `SRC/Discovery.ChromeCast/gui/manifest.json` declares the `chromecast` family
-(tab `7_Google_Cast`, tree `7_Device_Consoles`); the panel template is
+(`tree` `Instruments/Cast`, `key_by` `serial`); the panel template is
 `gui/chromecast/chromecast.json`.
 
-Each device presents its own panel (PLAN-3413.01). `apk-chromecast.rs` names
-`panels = [chromecast]`, so apk-plugin-runner compiles both files in, binds the
-template to every device this plugin publishes under
-`…/chromecast/Device/<category>/<device>` (`${model}`, `device_state` →
+Each device presents its own panel (PLAN-3413.01, ROAD-3523). `apk-chromecast.rs`
+names `panels = [chromecast]`, so apk-plugin-runner compiles both files in, binds
+the template to every device this plugin publishes under
+`…/chromecast/Device/<category>/<device>` (`${model}`, `${name}`, `device_state` →
 `<device>/<field>`, `device_control` → `<device>/Control/<Verb>`), and keeps it
-retained at `APK.audio/System/Gui/Panels/chromecast-<category>-<device>` with
-placement `Device_Consoles`. The OS "Device Consoles" display draws it with no
-Google Cast window open. The panel is emptied when the device has been silent
-for `panels_expire_after_s`. Measured 2026-10-30 against a private broker: nine
-Cast devices, nine panels of about 11 KiB, one broker session.
+retained at `APK.audio/System/Gui/Panels/chromecast-<serial>` — keyed by the
+unit's Cast UUID (the presence `serial` leaf), never its friendly name, category
+or IP, so a rename keeps the one panel. Its placement is `Instruments/Cast`:
+that is what gives every Cast device a touch point under **Touch Points › Cast**
+(`OS/Device Under Test/touch-panels`), and the Touch Panel Builder opens it from
+its link (`?model=&family=chromecast&serial=`), its controls publishing straight
+to the device's `Control/<Verb>` (no KOMAND between).
+
+Laid out like a bench instrument, four bins: **playback** (now playing readouts,
+⏮ ▶ ⏸ ⏹ ⏭ actuators, volume fader + mute, seek, status), **cast** (cast a URL or
+YouTube link, content type, announce, media URL + load + chime), **session** (app
+id, launch, quit, the "All Cast devices" fader and `MUTE ALL`) and **device**
+(identity). Every verb `control.rs` obeys (`CONTROL_VERBS`) is a listed control,
+and every control is a verb it obeys — `the_panel_binds_only_what_is_published_and_obeyed`
+holds both directions. Presses are `_GuiActuator` (true on press, live); text
+verbs are `_TextInput`s marked `momentary` (sent once, live, never seeded or
+settled retained); no control is seeded on open (`komand_seed: false`), so
+opening a panel moves nothing. The panel is emptied when the device has been
+silent for `panels_expire_after_s`.
 
 ## Build, run, test
 

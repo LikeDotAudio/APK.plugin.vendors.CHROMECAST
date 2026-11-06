@@ -721,13 +721,21 @@ domain = lab.example.
         let control = bound("device_control");
         assert!(!state.is_empty() && !control.is_empty(), "the panel binds something");
         for leaf in &state {
-            assert!(DEVICE_KEYS.contains(&leaf.as_str()), "panel binds `{leaf}`, which is never published");
+            assert!(
+                DEVICE_KEYS.contains(&leaf.as_str()) || control::STATUS_KEYS.contains(&leaf.as_str()),
+                "panel binds `{leaf}`, which is never published"
+            );
         }
         for verb in &control {
             assert!(control::CONTROL_VERBS.contains(&verb.as_str()), "panel writes `{verb}`, which nothing obeys");
         }
-        // `${model}` in the title is bound from the row too.
-        assert!(!panel.contains("${") || panel.matches("${").count() == panel.matches("${model}").count());
+        // And the other way (ROAD-3523): every verb the plugin obeys is a listed
+        // control, so the touch panel can send everything the plugin can.
+        for verb in control::CONTROL_VERBS {
+            assert!(control.contains(verb), "the plugin obeys `{verb}` and the panel has no control for it");
+        }
+        // `${model}` and `${name}` in the titles are bound from the row too.
+        assert_eq!(panel.matches("${").count(), panel.matches("${model}").count() + panel.matches("${name}").count());
         assert!(DEVICE_KEYS.contains(&"model"));
     }
 
