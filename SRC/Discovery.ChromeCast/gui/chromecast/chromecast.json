@@ -613,8 +613,7 @@
             "geometry": {
               "width": 150
             },
-            "komand_seed": false,
-            "notes": "Volume (0-100) is a level: the plugin obeys it however it arrives. Never seeded on open, so opening the panel does not move the speaker."
+            "notes": "Volume (0-100) is a level: the plugin obeys it however it arrives. A device_control field is a command to the frames (OaIsCommandControl, ROAD-3545): never seeded on open, no retained settle."
           },
           "mute": {
             "type": "_GuiButtonToggle",
@@ -675,7 +674,6 @@
               "default_value": 0
             },
             "latching": true,
-            "komand_seed": false,
             "notes": "receiver SET_VOLUME muted; a level, obeyed however it arrives"
           }
         }
@@ -711,9 +709,7 @@
               "width": "100%",
               "font": 13
             },
-            "komand_seed": false,
-            "notes": "media SEEK to this many seconds; live only",
-            "momentary": true
+            "notes": "media SEEK to this many seconds; live only"
           },
           "status": {
             "type": "_GuiActuator",
@@ -814,9 +810,7 @@
               "width": "100%",
               "font": 13
             },
-            "komand_seed": false,
-            "notes": "one gesture: a YouTube or YouTube Music link plays through YouTube's lounge; anything else LOADs on the Default Media Receiver. apkmedia:<id>.<ext> is a file dropped on the Cast manager (:8140)",
-            "momentary": true
+            "notes": "one gesture: a YouTube or YouTube Music link plays through YouTube's lounge; anything else LOADs on the Default Media Receiver. apkmedia:<id>.<ext> is a file dropped on the Cast manager (:8140)"
           },
           "content_type": {
             "type": "_TextInput",
@@ -834,7 +828,6 @@
               "width": "100%",
               "font": 13
             },
-            "komand_seed": false,
             "notes": "remembered MIME type for the next Load / Cast"
           }
         }
@@ -870,9 +863,7 @@
               "width": "100%",
               "font": 13
             },
-            "komand_seed": false,
-            "notes": "speaks the text through tts_url at announce_level, then puts the volume back",
-            "momentary": true
+            "notes": "speaks the text through tts_url at announce_level, then puts the volume back"
           }
         }
       },
@@ -907,7 +898,6 @@
               "width": "100%",
               "font": 13
             },
-            "komand_seed": false,
             "notes": "remembered for the next Load or Chime"
           },
           "load": {
@@ -1055,7 +1045,6 @@
               "width": "100%",
               "font": 13
             },
-            "komand_seed": false,
             "notes": "remembered for the next Launch"
           },
           "launch": {
@@ -1217,7 +1206,8 @@
               "width": 150
             },
             "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Volume",
-            "komand_seed": false
+            "komand_seed": false,
+            "notes": "Bound by topic (Group/All), not device_control, so it is not a command to the frames: komand_seed false keeps opening the panel from moving every speaker."
           },
           "group_mute": {
             "type": "_GuiButtonToggle",
@@ -1278,7 +1268,7 @@
             },
             "latching": true,
             "komand_seed": false,
-            "notes": "Group/All/Control/Mute: every Cast device this plugin knows, speaker groups skipped. Obeyed live only.",
+            "notes": "Group/All/Control/Mute: every Cast device this plugin knows, speaker groups skipped. Obeyed live only. Bound by topic (Group/All), not device_control, so it is not a command to the frames: komand_seed false keeps opening the panel from moving every speaker.",
             "topic": "APK.audio/System/Protocols/chromecast/Group/All/Control/Mute"
           }
         }

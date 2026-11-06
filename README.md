@@ -215,10 +215,11 @@ YouTube link, content type, announce, media URL + load + chime), **session** (ap
 id, launch, quit, the "All Cast devices" fader and `MUTE ALL`) and **device**
 (identity). Every verb `control.rs` obeys (`CONTROL_VERBS`) is a listed control,
 and every control is a verb it obeys — `the_panel_binds_only_what_is_published_and_obeyed`
-holds both directions. Presses are `_GuiActuator` (true on press, live); text
-verbs are `_TextInput`s marked `momentary` (sent once, live, never seeded or
-settled retained); no control is seeded on open (`komand_seed: false`), so
-opening a panel moves nothing. The panel is emptied when the device has been
+holds both directions. Presses are `_GuiActuator` (true on press, live). Every
+`device_control` field is a command to the OS frames (`OaIsCommandControl`,
+WEB.Frontend-Assets `comMQTT/MqttProvider.jsx`, ROAD-3545): sent live once, never
+seeded on open, no retained settle — so opening a panel moves nothing and a cast
+is cast once. The All-devices controls, bound by `topic`, carry `komand_seed: false`. The panel is emptied when the device has been
 silent for `panels_expire_after_s`.
 
 ## Build, run, test
