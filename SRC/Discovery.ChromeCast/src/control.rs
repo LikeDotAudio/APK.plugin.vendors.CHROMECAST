@@ -208,7 +208,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     let device_prefix = format!("{device_root}/");
 
     if let Err(e) = client.subscribe(&device_filter, rumqttc::QoS::AtLeastOnce) {
-        eprintln!("❌ [CAST-CTL] could not subscribe: {e}");
+        apk_plugin_runner::elog!(error, "❌ [CAST-CTL] could not subscribe: {e}");
         apk_plugin_runner::loopback::fatal(format!("control could not subscribe: {e}"));
         return;
     }
@@ -219,7 +219,7 @@ pub fn run_control_agent(mqtt_host: &str, mqtt_port: u16) {
     let group_root = crate::group_root();
     let group_prefix = format!("{group_root}/");
     if let Err(e) = client.subscribe(format!("{group_root}/#"), rumqttc::QoS::AtLeastOnce) {
-        eprintln!("❌ [CAST-CTL] could not subscribe to the group controls: {e}");
+        apk_plugin_runner::elog!(error, "❌ [CAST-CTL] could not subscribe to the group controls: {e}");
     }
 
     let book = Arc::new(Mutex::new(Book::default()));

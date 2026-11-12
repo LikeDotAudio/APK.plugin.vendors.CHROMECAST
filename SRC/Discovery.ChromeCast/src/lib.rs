@@ -358,7 +358,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let mdns = match ServiceDaemon::new() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("❌ [CAST] could not start mDNS daemon: {e}");
+            apk_plugin_runner::elog!(error, "❌ [CAST] could not start mDNS daemon: {e}");
             apk_plugin_runner::loopback::fatal(format!("could not start the mDNS daemon: {e}"));
             return;
         }
@@ -368,7 +368,7 @@ pub fn run_browse_agent(mqtt_host: &str, mqtt_port: u16) {
     let receiver = match mdns.browse(&cast_service) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("❌ [CAST] could not browse {cast_service}: {e}");
+            apk_plugin_runner::elog!(error, "❌ [CAST] could not browse {cast_service}: {e}");
             apk_plugin_runner::loopback::fatal(format!("could not browse {cast_service}: {e}"));
             return;
         }
