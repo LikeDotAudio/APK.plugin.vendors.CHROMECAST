@@ -8,5 +8,6 @@ How to use it and how it is built.
 | Page | What |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Architecture — PLUGIN.CHROMECAST |
+| [INTERFACES.md](INTERFACES.md) | APK.plugin.vendors.CHROMECAST — interfaces and deployment |
 | [SMOKE.md](SMOKE.md) | Smoke test — PLUGIN.CHROMECAST |
 <!-- /wiki:index -->
