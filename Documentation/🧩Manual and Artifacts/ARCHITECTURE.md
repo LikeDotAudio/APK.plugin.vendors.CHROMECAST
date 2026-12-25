@@ -12,7 +12,7 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 
 ## Entry point
 
-`src/bin/apk-chromecast.rs` — `apk_plugin_runner::main!(token = "chromecast", lib = apkaudio_chromecast, run = [run_browse_agent, run_control_agent], panels = [chromecast])`.
+`src/bin/apk-chromecast.rs` — `apk_plugin_runner::main!(token = "chromecast", lib = apkaudio_chromecast, run = [run_browse_agent, run_control_agent, run_media_agent], panels = [chromecast])`.
 
 ## Inside
 
@@ -38,3 +38,7 @@ How to use it and how it works inside. The repo [README](../../README.md) has th
 ## Tests
 
 `cd PODS/POD.THICK/DISCOVERY.Engine/SRC && cargo test -p apkaudio-chromecast` — 27 tests. Checked 2026-10-30: 27 passed (incl. `the_panel_binds_only_what_is_published_and_obeyed`). The `rust_cast` research crate `SRC/Chromecast` was retired 2026-10-30; restore with `git checkout ce90ef8 -- SRC/Chromecast`.
+
+## Split modules and the media agent
+
+`cast_v2.rs` holds the connection; `cast_v2/receiver.rs`, `cast_v2/media.rs`, `cast_v2/announce.rs` and `cast_v2/lounge.rs` hold one channel or feature each (ROAD-3758). `src/media.rs` is the third agent, `run_media_agent`: uploads in over the bus, read-only HTTP out on `media_port` (8140).
