@@ -35,7 +35,7 @@ Each Cast device has its own touch panel. The panel has four pages: PLAYBACK, CA
 
 ![Playback page of the shipped Cast panel template](../%F0%9F%93%B8Shots/panel-playback.png)
 
-The picture shows the shipped panel template with no device. The Touch Panel Builder draws it. The header says that nothing is sent.
+The picture shows the shipped panel template with no device. The Touch Panel Builder draws it. The header says that the panel sends nothing.
 
 ![Cast page of the shipped Cast panel template](../%F0%9F%93%B8Shots/panel-cast.png)
 
